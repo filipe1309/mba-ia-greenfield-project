@@ -1,0 +1,27 @@
+# Functional worker recipe; advanced provenance prototype remains untouched.
+FROM node:25.6.0-slim@sha256:06c8c982e598590c074998abf000c67ffb20c17faa675e4b4cff5666b08c4ab0 AS build
+WORKDIR /home/node/app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY tsconfig.json tsconfig.build.json nest-cli.json ./
+COPY src ./src
+RUN npm run build && npm prune --omit=dev
+
+FROM node:25.6.0-slim@sha256:06c8c982e598590c074998abf000c67ffb20c17faa675e4b4cff5666b08c4ab0
+# Official Debian signed snapshot. Exact researched media pins; no prlimit
+# provenance/qualification flag. util-linux supplies the existing runner's
+# physical per-file RLIMIT_FSIZE wrapper (not a total disk quota).
+RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* \
+    && printf '%s\n' \
+      'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://snapshot.debian.org/archive/debian/20261129T000000Z bookworm main' \
+      'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://snapshot.debian.org/archive/debian-security/20261129T000000Z bookworm-security main' > /etc/apt/sources.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg=7:5.1.9-0+deb12u1 libx264-164=2:0.164.3095+gitbaee400-3 util-linux ca-certificates \
+    && test -x /usr/bin/ffmpeg && test -x /usr/bin/ffprobe && test -x /usr/bin/prlimit \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /home/node/app
+COPY --from=build --chown=node:node /home/node/app/node_modules ./node_modules
+COPY --from=build --chown=node:node /home/node/app/dist ./dist
+COPY --from=build --chown=node:node /home/node/app/package.json ./package.json
+USER 1000:1000
+CMD ["node", "dist/worker-main.js"]

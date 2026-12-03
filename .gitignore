@@ -1,2 +1,5 @@
 .history/
 settings.local.json
+
+# Local Phase03 storage, scratch and fixtures (explicitly created by operator).
+/data/

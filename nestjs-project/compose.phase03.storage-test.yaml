@@ -1,0 +1,20 @@
+# Disposable test runner only: do not use this overlay with `up`.
+# F0/UID/device capacity is measured inside the runner, never from API overlay.
+services:
+  nestjs-api:
+    volumes:
+      - type: bind
+        source: ${PHASE03_MINIO_DATA_HOST_DIR:?Existing MinIO path required}
+        target: /admission/storage
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PHASE03_WORKER_SCRATCH_HOST_DIR:?Existing scratch path required}
+        target: /admission/scratch
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PHASE03_TEST_FIXTURES_HOST_DIR:?Existing fixture path required}
+        target: /admission/fixtures
+        bind:
+          create_host_path: false
