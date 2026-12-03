@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
 import databaseConfig from '../config/database.config';
+import { PERSISTENCE_ENTITIES } from './persistence-entities';
 
 const dbConfig = databaseConfig();
 
@@ -13,5 +14,5 @@ export const AppDataSource = new DataSource({
   database: dbConfig.name,
   synchronize: false,
   migrations: ['src/database/migrations/*.ts'],
-  entities: ['src/**/*.entity.ts'],
+  entities: PERSISTENCE_ENTITIES,
 });

@@ -1,12 +1,37 @@
-import { QueryFailedError } from 'typeorm';
+import { Test } from '@nestjs/testing';
+import {
+  DataSource,
+  QueryFailedError,
+  type EntityManager,
+  type FindOneOptions,
+  type DeepPartial,
+} from 'typeorm';
 import { ChannelsService } from './channels.service';
 import { Channel } from './entities/channel.entity';
 
-function makeManager(overrides: Record<string, jest.Mock> = {}): any {
+type ManagerMock = {
+  findOne: jest.Mock<
+    Promise<Channel | null>,
+    [typeof Channel, FindOneOptions<Channel>]
+  >;
+  create: jest.Mock<Channel, [typeof Channel, DeepPartial<Channel>]>;
+  save: jest.Mock<Promise<Channel>, [Channel]>;
+};
+
+function makeManager(overrides: Partial<ManagerMock> = {}): ManagerMock {
   return {
-    findOne: jest.fn(),
-    create: jest.fn(),
-    save: jest.fn(),
+    findOne: jest.fn<
+      ReturnType<ManagerMock['findOne']>,
+      Parameters<ManagerMock['findOne']>
+    >(),
+    create: jest.fn<
+      ReturnType<ManagerMock['create']>,
+      Parameters<ManagerMock['create']>
+    >(),
+    save: jest.fn<
+      ReturnType<ManagerMock['save']>,
+      Parameters<ManagerMock['save']>
+    >(),
     ...overrides,
   };
 }
@@ -24,19 +49,86 @@ function makeChannel(nickname: string): Channel {
 }
 
 function makeUniqueError(): QueryFailedError {
-  const err = new QueryFailedError('INSERT', [], new Error()) as any;
-  err.code = '23505';
-  err.detail = 'Key (nickname)=(abc) already exists.';
-  return err;
+  return new QueryFailedError(
+    'INSERT',
+    [],
+    Object.assign(new Error(), {
+      code: '23505',
+      detail: 'Key (nickname)=(abc) already exists.',
+    }),
+  );
 }
 
-function makeDataSource(manager: any): any {
-  return {
-    transaction: jest.fn((cb: (manager: any) => Promise<any>) => cb(manager)),
-  };
+async function makeService(manager: ManagerMock): Promise<ChannelsService> {
+  const module = await Test.createTestingModule({
+    providers: [
+      ChannelsService,
+      {
+        provide: DataSource,
+        useValue: {
+          transaction: jest.fn(
+            (cb: (manager: EntityManager) => Promise<Channel>) =>
+              cb(manager as unknown as EntityManager),
+          ),
+        },
+      },
+    ],
+  }).compile();
+  return module.get(ChannelsService);
 }
 
 describe('ChannelsService', () => {
+  describe('findByUserId', () => {
+    async function lookupService() {
+      const findOne = jest.fn<
+        Promise<Channel | null>,
+        [FindOneOptions<Channel>]
+      >();
+      const getRepository = jest.fn().mockReturnValue({ findOne });
+      const module = await Test.createTestingModule({
+        providers: [
+          ChannelsService,
+          { provide: DataSource, useValue: { getRepository } },
+        ],
+      }).compile();
+      const service = module.get(ChannelsService);
+      return { service, findOne, getRepository, module };
+    }
+    it('queries only the supplied user and returns a typed channel', async () => {
+      const { service, findOne, getRepository, module } = await lookupService();
+      const channel = makeChannel('owner');
+      findOne.mockResolvedValue(channel);
+      try {
+        expect(await service.findByUserId('user-id')).toBe(channel);
+        expect(getRepository).toHaveBeenCalledWith(Channel);
+        expect(findOne).toHaveBeenCalledWith({ where: { user_id: 'user-id' } });
+      } finally {
+        await module.close();
+      }
+    });
+    it('returns null without a query for an absent identity', async () => {
+      const { service, getRepository, module } = await lookupService();
+      try {
+        expect(
+          await service.findByUserId(undefined as unknown as string),
+        ).toBeNull();
+        expect(await service.findByUserId('')).toBeNull();
+        expect(getRepository).not.toHaveBeenCalled();
+      } finally {
+        await module.close();
+      }
+    });
+    it('propagates lookup failures instead of hiding infrastructure errors', async () => {
+      const { service, findOne, module } = await lookupService();
+      const error = new Error('Connection lost');
+      findOne.mockRejectedValue(error);
+      try {
+        await expect(service.findByUserId('user-id')).rejects.toBe(error);
+      } finally {
+        await module.close();
+      }
+    });
+  });
   describe('createChannel', () => {
     it('derives nickname from email prefix and saves when no collision', async () => {
       const channel = makeChannel('test');
@@ -45,7 +137,7 @@ describe('ChannelsService', () => {
         create: jest.fn().mockReturnValue(channel),
         save: jest.fn().mockResolvedValue(channel),
       });
-      const service = new ChannelsService(makeDataSource(manager));
+      const service = await makeService(manager);
 
       const result = await service.createChannel('user-id', 'test@example.com');
 
@@ -67,7 +159,7 @@ describe('ChannelsService', () => {
         create: jest.fn().mockReturnValue(resolved),
         save: jest.fn().mockResolvedValue(resolved),
       });
-      const service = new ChannelsService(makeDataSource(manager));
+      const service = await makeService(manager);
 
       const result = await service.createChannel('user-id', 'john@example.com');
 
@@ -89,7 +181,7 @@ describe('ChannelsService', () => {
           .mockRejectedValueOnce(makeUniqueError())
           .mockResolvedValueOnce(resolved),
       });
-      const service = new ChannelsService(makeDataSource(manager));
+      const service = await makeService(manager);
 
       const result = await service.createChannel(
         'user-id',
@@ -107,7 +199,7 @@ describe('ChannelsService', () => {
         create: jest.fn(),
         save: jest.fn(),
       });
-      const service = new ChannelsService(makeDataSource(manager));
+      const service = await makeService(manager);
 
       await expect(
         service.createChannel('user-id', 'bob@example.com'),
@@ -124,7 +216,7 @@ describe('ChannelsService', () => {
         create: jest.fn().mockReturnValue(channel),
         save: jest.fn().mockRejectedValue(unexpectedError),
       });
-      const service = new ChannelsService(makeDataSource(manager));
+      const service = await makeService(manager);
 
       await expect(
         service.createChannel('user-id', 'carol@example.com'),

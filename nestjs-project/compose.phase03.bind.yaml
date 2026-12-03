@@ -1,0 +1,45 @@
+# Opt-in; every host directory must exist before Compose is invoked.
+# Real worker/test mounts are attached when those services are implemented.
+x-phase03-worker-scratch: &worker-scratch
+  type: bind
+  source: ${PHASE03_WORKER_SCRATCH_HOST_DIR:?Set existing scratch directory}
+  target: /scratch
+  bind:
+    create_host_path: false
+
+x-phase03-test-fixtures: &test-fixtures
+  type: bind
+  source: ${PHASE03_TEST_FIXTURES_HOST_DIR:?Set existing fixtures directory}
+  target: /fixtures
+  bind:
+    create_host_path: false
+
+services:
+  minio:
+    volumes:
+      - type: bind
+        source: ${PHASE03_MINIO_DATA_HOST_DIR:?Set existing MinIO data directory}
+        target: /data
+        bind:
+          create_host_path: false
+
+  phase03-mount-probe:
+    image: streamtube-minio:phase03-local
+    profiles: [phase03-tools]
+    user: "1000:1000"
+    read_only: true
+    entrypoint: ["/bin/bash", "/probe.sh"]
+    volumes:
+      - type: bind
+        source: ${PHASE03_MINIO_DATA_HOST_DIR:?Set existing MinIO data directory}
+        target: /data
+        bind:
+          create_host_path: false
+      - *worker-scratch
+      - *test-fixtures
+      - type: bind
+        source: ./docker/minio/mount-probe.sh
+        target: /probe.sh
+        read_only: true
+        bind:
+          create_host_path: false

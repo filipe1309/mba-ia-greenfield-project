@@ -1,0 +1,523 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "backend: authorized cache cleanup readonly runtime diagnosis",
+			"type": "shell",
+			"command": "printf '\\nHOST_PROCESS_SNAPSHOT\\n'; /bin/ps -axo pid,ppid,state,etime,command | /usr/bin/grep -E '[d]ocker builder prune|[c]om.docker|[v]pnkit|[h]yperkit'; /usr/bin/perl -e '$|=1; my @checks=([\"LOCAL_BUILDER_HELP\",\"builder\",\"prune\",\"--help\"],[\"DOCKER_INFO\",\"info\",\"--format\",\"server={{.ServerVersion}} driver={{.Driver}} root={{.DockerRootDir}} cpus={{.NCPU}} memory={{.MemTotal}}\"],[\"DOCKER_SYSTEM_DF\",\"system\",\"df\"],[\"CONTAINER_STATES\",\"ps\",\"-a\",\"--format\",\"{{.ID}} {{.Names}} {{.Status}}\"],[\"API_STATE\",\"inspect\",\"nestjs-project-nestjs-api-1\",\"--format\",\"name={{.Name}} state={{json .State}} cpu={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}}\"],[\"OLD_EXECUTOR_STATE\",\"inspect\",\"5e3f527a5d9f2cdbb49640581e5020e6007c510aaff0f4c5e8f8909ee2b16f95\",\"--format\",\"name={{.Name}} state={{json .State}}\"],[\"API_EXEC_CAPACITY\",\"exec\",\"nestjs-project-nestjs-api-1\",\"sh\",\"-c\",\"echo EXISTING_API_EXEC_OK; df -k / /tmp\"]); for my $check (@checks) { my ($label,@args)=@$check; print \"\\nCHECK=$label\\n\"; my $pid=fork(); die \"fork: $!\" unless defined $pid; if (!$pid) { exec {\"/usr/local/bin/docker\"} \"/usr/local/bin/docker\",@args; die \"exec: $!\"; } local $SIG{ALRM}=sub { print \"DEADLINE=$label client_pid=$pid\\n\"; kill \"TERM\",$pid; $SIG{ALRM}=sub { kill \"KILL\",$pid; }; alarm 2; waitpid($pid,0); alarm 0; print \"RESULT=$label TIMEOUT\\n\"; }; alarm 12; my $done=waitpid($pid,0); my $ret=$?; alarm 0; if ($done==$pid) { printf \"RESULT=%s exit=%d signal=%d\\n\",$label,$ret>>8,$ret&127; } } print \"\\nREADONLY_DIAGNOSIS_FINISHED\\n\";'",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.12 safety evidence (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker inspect nestjs-project-nestjs-api-1 --format 'API cpu={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}} oom={{.State.OOMKilled}}'; /usr/local/bin/docker top nestjs-project-nestjs-api-1 -eo pid,ppid,args; /usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T db psql -X -w -U streamtube -d streamtube -v ON_ERROR_STOP=1 -c \"BEGIN READ ONLY; SELECT current_database(),current_setting('transaction_read_only'); SELECT count(*) AS main_application_tables FROM information_schema.tables WHERE table_schema='public'; COMMIT;\"; /usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T db psql -X -w -U streamtube -d streamtube_test_phase03_preflight_20261129 -v ON_ERROR_STOP=1 -c \"BEGIN READ ONLY; SELECT current_database(),current_setting('transaction_read_only'); SELECT count(*) AS migrations FROM migrations; SELECT count(*) AS reservations FROM video_resource_reservations; SELECT count(*) AS videos FROM videos; SELECT column_name,data_type,character_maximum_length,is_nullable,column_default FROM information_schema.columns WHERE table_name='videos' AND column_name='title'; COMMIT;\"; /usr/local/bin/docker ps --filter label=com.docker.compose.project=nestjs-project --format '{{.Names}} {{.Command}}'; find data/fixtures data/scratch data/minio/streamtube-test -type f; shasum -a 256 nestjs-project/src/database/migrations/*.ts nestjs-project/compose.yaml nestjs-project/package*.json",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.12 affected (2CPU 2GiB Docker)",
+			"type": "shell",
+			"command": "bash nestjs-project/docker/run-phase03-tests.sh affected",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.12 full DoD (2CPU 2GiB Docker)",
+			"type": "shell",
+			"command": "bash nestjs-project/docker/run-phase03-tests.sh full",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.2 tooling within API cap",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_OPTIONS=--max-old-space-size=364 nestjs-api sh -c 'npm run lint && echo LINT_EXIT=0 && npm run build && echo BUILD_EXIT=0'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.2 MinIO verified build 1",
+			"type": "shell",
+			"command": "/usr/local/bin/docker build --progress=plain --no-cache --memory=2g --cpu-period=100000 --cpu-quota=200000 -t streamtube-minio:phase03-verified-1 -f nestjs-project/docker/minio/Dockerfile nestjs-project/docker/minio",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.2 MinIO verified build 2",
+			"type": "shell",
+			"command": "/usr/local/bin/docker build --progress=plain --no-cache --memory=2g --cpu-period=100000 --cpu-quota=200000 -t streamtube-minio:phase03-verified-2 -f nestjs-project/docker/minio/Dockerfile nestjs-project/docker/minio",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.2 mounts preflight",
+			"type": "shell",
+			"command": "PHASE03_MINIO_DATA_HOST_DIR=\"$PWD/data/minio\" PHASE03_WORKER_SCRATCH_HOST_DIR=\"$PWD/data/scratch\" PHASE03_TEST_FIXTURES_HOST_DIR=\"$PWD/data/fixtures\" bash nestjs-project/docker/minio/preflight-mounts.sh",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.2 local test infrastructure",
+			"type": "shell",
+			"command": "export PHASE03_MINIO_DATA_HOST_DIR=\"$PWD/data/minio\" PHASE03_WORKER_SCRATCH_HOST_DIR=\"$PWD/data/scratch\" PHASE03_TEST_FIXTURES_HOST_DIR=\"$PWD/data/fixtures\"; bash nestjs-project/docker/minio/preflight-mounts.sh && STORAGE_ACCESS_KEY=phase03-test-access STORAGE_SECRET_KEY=phase03-test-secret STORAGE_CORS_ORIGINS=http://localhost:3000 /usr/local/bin/docker compose -f nestjs-project/compose.yaml -f nestjs-project/compose.phase03.bind.yaml up -d --no-deps minio redis nestjs-api",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.2 private bucket smoke",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_BUCKET=streamtube-test -e STORAGE_REGION=us-east-1 -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret nestjs-api node docker/minio/bootstrap-smoke.mjs",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.1 suite guards (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T nestjs-api sh -c 'for suite in media browser load; do if npm run \"test:phase03:$suite\"; then echo \"UNEXPECTED_SUCCESS=$suite\"; exit 1; else echo \"EXPECTED_REJECTION=$suite\"; fi; done'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.1 affected (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T nestjs-api sh -c 'npm run test:phase03:discover -- --expect src/config/phase03-config.spec.ts --expect src/config/env.validation.integration-spec.ts && npm test -- --runInBand --runTestsByPath src/config/phase03-config.spec.ts src/config/env.validation.integration-spec.ts && echo SI031_TEST_EXIT=0 && npx tsc --noEmit && echo SI031_TSC_EXIT=0'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.1 full isolated (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_PUBLIC_ENDPOINT=http://localhost:9000 -e STORAGE_REGION=us-east-1 -e STORAGE_BUCKET=streamtube-test -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret -e STORAGE_CORS_ORIGINS=http://localhost:3000 -e QUEUE_REDIS_HOST=redis nestjs-api sh -c 'npm run migration:run && echo MIGRATIONS_EXIT=0 && npm test -- --runInBand && echo TEST_EXIT=0 && npm run test:e2e -- --runInBand && echo E2E_EXIT=0 && npx tsc --noEmit && echo TSC_EXIT=0 && npm run lint && echo LINT_EXIT=0 && npm run build && echo BUILD_EXIT=0'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: typecheck (Docker)",
+			"type": "shell",
+			"command": "docker compose -f nestjs-project/compose.yaml exec -T nestjs-api npx tsc --noEmit",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: dependencies (Docker)",
+			"type": "shell",
+			"command": "docker compose -f nestjs-project/compose.yaml exec -T nestjs-api npm ci --no-audit --no-fund",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: baseline isolated (Docker)",
+			"type": "shell",
+			"command": "docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 nestjs-api sh -c 'npm run migration:run && echo MIGRATIONS_EXIT=0 && npm test -- --runInBand && echo TEST_EXIT=0 && npm run test:e2e -- --runInBand && echo E2E_EXIT=0 && npx tsc --noEmit && echo TSC_EXIT=0 && npm run lint && echo LINT_EXIT=0 && npm run build && echo BUILD_EXIT=0'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: lint readonly (Docker)",
+			"type": "shell",
+			"command": "docker compose -f nestjs-project/compose.yaml exec -T nestjs-api npm run lint -- --no-fix",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: baseline process evidence",
+			"type": "shell",
+			"command": "docker compose -f nestjs-project/compose.yaml exec -T nestjs-api ps -eo pid,ppid,args; git status --short",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: migrations regression isolated",
+			"type": "shell",
+			"command": "docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 nestjs-api sh -c 'npm test -- --runInBand --runTestsByPath src/database/migrations.integration-spec.ts && npm run migration:run && npm test -- --runInBand --runTestsByPath src/database/migrations.integration-spec.ts'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: lint baseline fix (Docker)",
+			"type": "shell",
+			"command": "docker compose -f nestjs-project/compose.yaml exec -T nestjs-api npm run lint",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: baseline affected tests isolated",
+			"type": "shell",
+			"command": "docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 nestjs-api npm test -- --runInBand --runTestsByPath src/auth/auth.service.spec.ts src/auth/auth.service.integration-spec.ts src/channels/channels.service.spec.ts src/channels/channels.service.integration-spec.ts src/common/filters/domain-exception.filter.spec.ts src/common/filters/validation-exception.filter.spec.ts src/config/env.validation.integration-spec.ts src/database/migrations.integration-spec.ts src/mail/mail.service.integration-spec.ts src/users/users.service.integration-spec.ts",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: baseline safety evidence",
+			"type": "shell",
+			"command": "docker compose -f nestjs-project/compose.yaml exec -T -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 db psql -X -w -U streamtube -d streamtube -v ON_ERROR_STOP=1 -P pager=off -c \"BEGIN READ ONLY; SELECT current_database(), current_setting('transaction_read_only') AS read_only; SELECT count(*) AS app_tables FROM information_schema.tables WHERE table_schema='public'; COMMIT;\" && docker compose -f nestjs-project/compose.yaml exec -T -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 db psql -X -w -U streamtube -d streamtube_test_phase03_preflight_20261129 -v ON_ERROR_STOP=1 -P pager=off -c \"BEGIN READ ONLY; SELECT current_database(); SELECT name FROM migrations ORDER BY id; SELECT table_name FROM information_schema.tables WHERE table_schema='public' ORDER BY table_name; SELECT typname FROM pg_type WHERE typname='verification_tokens_type_enum'; COMMIT;\" && docker compose -f nestjs-project/compose.yaml exec -T nestjs-api ps -eo pid,ppid,args && git --no-pager diff --check && git --no-pager diff --name-only && git --no-pager diff --name-only -- nestjs-project/src/database/migrations nestjs-project/eslint.config.mjs nestjs-project/package.json nestjs-project/package-lock.json && git status --short",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.3 affected isolated (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_PUBLIC_ENDPOINT=http://localhost:9000 -e STORAGE_REGION=us-east-1 -e STORAGE_BUCKET=streamtube-test -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret -e STORAGE_CORS_ORIGINS=http://localhost:3000 -e QUEUE_REDIS_HOST=redis nestjs-api sh -c 'npm run test:phase03:discover -- --expect src/videos/video.entity.integration-spec.ts --expect src/videos/processing-state.integration-spec.ts --expect src/channels/channels.service.spec.ts --expect src/channels/channels.service.integration-spec.ts --expect src/database/migrations.integration-spec.ts --expect src/test/create-test-data-source.spec.ts --expect src/videos/videos-persistence.module.spec.ts --expect src/videos/videos-persistence.module.integration-spec.ts && npm test -- --runInBand --runTestsByPath src/videos/video.entity.integration-spec.ts src/videos/processing-state.integration-spec.ts src/channels/channels.service.spec.ts src/channels/channels.service.integration-spec.ts src/database/migrations.integration-spec.ts src/test/create-test-data-source.spec.ts src/videos/videos-persistence.module.spec.ts src/videos/videos-persistence.module.integration-spec.ts'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.3 generate migration disposable (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 nestjs-api npm run migration:generate -- src/database/migrations/CreateVideoPersistence",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.3 apply disposable (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 nestjs-api npm run migration:run",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.3 DI unit (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T nestjs-api npm test -- --runInBand --runTestsByPath src/videos/videos-persistence.module.spec.ts src/test/create-test-data-source.spec.ts src/channels/channels.service.spec.ts",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.3 metadata migration disposable (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 nestjs-api npm run migration:generate -- src/database/migrations/EnforceVideoMetadataShape",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.3 API DI isolated (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_PUBLIC_ENDPOINT=http://localhost:9000 -e STORAGE_REGION=us-east-1 -e STORAGE_BUCKET=streamtube-test -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret -e STORAGE_CORS_ORIGINS=http://localhost:3000 -e QUEUE_REDIS_HOST=redis nestjs-api npm test -- --runInBand --runTestsByPath src/videos/videos-persistence.module.integration-spec.ts",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.3 tooling within API cap (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_OPTIONS=--max-old-space-size=364 nestjs-api sh -c 'npx tsc --noEmit && echo SI033_TSC_EXIT=0 && npm run lint && echo SI033_LINT_EXIT=0 && npm run build && echo SI033_BUILD_EXIT=0'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.3 full isolated (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_PUBLIC_ENDPOINT=http://localhost:9000 -e STORAGE_REGION=us-east-1 -e STORAGE_BUCKET=streamtube-test -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret -e STORAGE_CORS_ORIGINS=http://localhost:3000 -e QUEUE_REDIS_HOST=redis nestjs-api sh -c 'npm run migration:run && echo SI033_MIGRATIONS_EXIT=0 && npm test -- --runInBand && echo SI033_FULL_TEST_EXIT=0 && npm run test:e2e -- --runInBand && echo SI033_E2E_EXIT=0 && npx tsc --noEmit && echo SI033_TSC_EXIT=0'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.3.1 affected isolated (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 nestjs-api sh -c 'npm run migration:run && npm run test:phase03:discover -- --expect src/processing/upload-admission.service.spec.ts --expect src/processing/upload-admission.service.integration-spec.ts && npm test -- --runInBand --runTestsByPath src/processing/upload-admission.service.spec.ts src/processing/upload-admission.service.integration-spec.ts src/database/migrations.integration-spec.ts src/videos/processing-state.integration-spec.ts'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.3.1 full isolated (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_PUBLIC_ENDPOINT=http://localhost:9000 -e STORAGE_REGION=us-east-1 -e STORAGE_BUCKET=streamtube-test -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret -e STORAGE_CORS_ORIGINS=http://localhost:3000 -e QUEUE_REDIS_HOST=redis nestjs-api sh -c 'npm run migration:run && echo SI0331_MIGRATIONS_EXIT=0 && npm run test:phase03:discover -- --expect src/processing/upload-admission.service.spec.ts --expect src/processing/upload-admission.service.integration-spec.ts && npm test -- --runInBand && echo SI0331_FULL_TEST_EXIT=0 && npm run test:e2e -- --runInBand && echo SI0331_E2E_EXIT=0 && npx tsc --noEmit && echo SI0331_TSC_EXIT=0'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.3.1 tooling within API cap (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_OPTIONS=--max-old-space-size=364 nestjs-api sh -c 'npx tsc --noEmit && echo SI0331_TSC_EXIT=0 && npm run lint && echo SI0331_LINT_EXIT=0 && npm run build && echo SI0331_BUILD_EXIT=0'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.4.1 affected admitted (Docker)",
+			"type": "shell",
+			"command": "export PHASE03_MINIO_DATA_HOST_DIR=\"$PWD/data/minio\" PHASE03_WORKER_SCRATCH_HOST_DIR=\"$PWD/data/scratch\" PHASE03_TEST_FIXTURES_HOST_DIR=\"$PWD/data/fixtures\"; /usr/local/bin/docker compose -f nestjs-project/compose.yaml -f nestjs-project/compose.phase03.bind.yaml -f nestjs-project/compose.phase03.storage-test.yaml run --rm -T --no-deps -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_PUBLIC_ENDPOINT=http://localhost:9000 -e STORAGE_REGION=us-east-1 -e STORAGE_BUCKET=streamtube-test -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret -e STORAGE_CORS_ORIGINS=http://localhost:3000 -e SI0341_STORAGE_PATH=/admission/storage -e SI0341_SCRATCH_PATH=/admission/scratch -e SI0341_FIXTURES_PATH=/admission/fixtures -e SI0341_VM_PATH=/tmp nestjs-api sh -c 'npm run test:phase03:discover -- --expect src/storage/storage.service.spec.ts --expect src/storage/storage.module.spec.ts --expect src/storage/storage.service.integration-spec.ts && npm test -- --runInBand --runTestsByPath src/storage/storage.service.spec.ts src/storage/storage.module.spec.ts src/storage/storage.service.integration-spec.ts && echo SI0341_AFFECTED_EXIT=0'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.4.1 tooling within API cap (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_OPTIONS=--max-old-space-size=364 nestjs-api sh -c 'npx tsc --noEmit && echo SI0341_TSC_EXIT=0 && npm run lint && echo SI0341_LINT_EXIT=0 && npm run build && echo SI0341_BUILD_EXIT=0'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.4.1 full admitted isolated (Docker)",
+			"type": "shell",
+			"command": "export PHASE03_MINIO_DATA_HOST_DIR=\"$PWD/data/minio\" PHASE03_WORKER_SCRATCH_HOST_DIR=\"$PWD/data/scratch\" PHASE03_TEST_FIXTURES_HOST_DIR=\"$PWD/data/fixtures\"; /usr/local/bin/docker compose -f nestjs-project/compose.yaml -f nestjs-project/compose.phase03.bind.yaml -f nestjs-project/compose.phase03.storage-test.yaml run --rm -T --no-deps -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 -e QUEUE_REDIS_HOST=redis -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_PUBLIC_ENDPOINT=http://localhost:9000 -e STORAGE_REGION=us-east-1 -e STORAGE_BUCKET=streamtube-test -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret -e STORAGE_CORS_ORIGINS=http://localhost:3000 -e SI0341_STORAGE_PATH=/admission/storage -e SI0341_SCRATCH_PATH=/admission/scratch -e SI0341_FIXTURES_PATH=/admission/fixtures -e SI0341_VM_PATH=/tmp nestjs-api sh -c 'npm run migration:run && echo SI0341_MIGRATIONS_EXIT=0 && npm run test:phase03:discover -- --expect src/storage/storage.service.spec.ts --expect src/storage/storage.module.spec.ts --expect src/storage/storage.service.integration-spec.ts && npm test -- --runInBand && echo SI0341_FULL_TEST_EXIT=0 && npm run test:e2e -- --runInBand && echo SI0341_E2E_EXIT=0'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.4.2 affected admitted (Docker)",
+			"type": "shell",
+			"command": "export PHASE03_MINIO_DATA_HOST_DIR=\"$PWD/data/minio\" PHASE03_WORKER_SCRATCH_HOST_DIR=\"$PWD/data/scratch\" PHASE03_TEST_FIXTURES_HOST_DIR=\"$PWD/data/fixtures\"; /usr/local/bin/docker compose -f nestjs-project/compose.yaml -f nestjs-project/compose.phase03.bind.yaml -f nestjs-project/compose.phase03.storage-test.yaml run --rm -T --no-deps -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_PUBLIC_ENDPOINT=http://localhost:9000 -e STORAGE_REGION=us-east-1 -e STORAGE_BUCKET=streamtube-test -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret -e STORAGE_CORS_ORIGINS=http://localhost:3000 -e SI0341_STORAGE_PATH=/admission/storage -e SI0341_SCRATCH_PATH=/admission/scratch -e SI0341_FIXTURES_PATH=/admission/fixtures -e SI0341_VM_PATH=/tmp nestjs-api sh -c 'npm run test:phase03:discover -- --expect src/videos/upload-creation.service.spec.ts --expect src/videos/upload-creation.service.integration-spec.ts --expect src/videos/videos.module.spec.ts --expect src/storage/storage-initiation.integration-spec.ts && npm test -- --runInBand --runTestsByPath src/videos/upload-creation.service.spec.ts src/videos/upload-creation.service.integration-spec.ts src/videos/videos.module.spec.ts src/storage/storage.service.spec.ts src/storage/storage-initiation.integration-spec.ts && echo SI0342_AFFECTED_EXIT=0'",
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.4.2 tooling within API cap (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_OPTIONS=--max-old-space-size=364 nestjs-api sh -c 'npx tsc --noEmit && echo SI0342_TSC_EXIT=0 && npm run lint && echo SI0342_LINT_EXIT=0 && npm run build && echo SI0342_BUILD_EXIT=0'",
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.4.2 full admitted isolated (Docker)",
+			"type": "shell",
+			"command": "export PHASE03_MINIO_DATA_HOST_DIR=\"$PWD/data/minio\" PHASE03_WORKER_SCRATCH_HOST_DIR=\"$PWD/data/scratch\" PHASE03_TEST_FIXTURES_HOST_DIR=\"$PWD/data/fixtures\"; /usr/local/bin/docker compose -f nestjs-project/compose.yaml -f nestjs-project/compose.phase03.bind.yaml -f nestjs-project/compose.phase03.storage-test.yaml run --rm -T --no-deps -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 -e QUEUE_REDIS_HOST=redis -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_PUBLIC_ENDPOINT=http://localhost:9000 -e STORAGE_REGION=us-east-1 -e STORAGE_BUCKET=streamtube-test -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret -e STORAGE_CORS_ORIGINS=http://localhost:3000 -e SI0341_STORAGE_PATH=/admission/storage -e SI0341_SCRATCH_PATH=/admission/scratch -e SI0341_FIXTURES_PATH=/admission/fixtures -e SI0341_VM_PATH=/tmp nestjs-api sh -c 'npm run migration:run && echo SI0342_MIGRATIONS_EXIT=0 && npm run test:phase03:discover -- --expect src/videos/upload-creation.service.spec.ts --expect src/videos/upload-creation.service.integration-spec.ts --expect src/videos/videos.module.spec.ts --expect src/videos/video-status-projection.spec.ts --expect src/storage/storage-initiation.integration-spec.ts && npm test -- --runInBand && echo SI0342_FULL_TEST_EXIT=0 && npm run test:e2e -- --runInBand && echo SI0342_E2E_EXIT=0'",
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.4.2 E2E isolated (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 -e QUEUE_REDIS_HOST=redis -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_PUBLIC_ENDPOINT=http://localhost:9000 -e STORAGE_REGION=us-east-1 -e STORAGE_BUCKET=streamtube-test -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret -e STORAGE_CORS_ORIGINS=http://localhost:3000 nestjs-api sh -c 'npm run test:e2e -- --runInBand; ret=$?; echo SI0342_E2E_EXIT=$ret; exit \"$ret\"'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: B01 deterministic proof RED (Docker)",
+			"type": "shell",
+			"command": "/usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_ENV=test -e DB_HOST=db -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 nestjs-api sh -c 'npm test -- --runInBand --runTestsByPath src/processing/upload-admission.service.integration-spec.ts; ret=$?; echo B01_RED_EXIT=$ret; exit \"$ret\"'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: B01 proof GREEN affected admitted (Docker)",
+			"type": "shell",
+			"command": "export PHASE03_MINIO_DATA_HOST_DIR=\"$PWD/data/minio\" PHASE03_WORKER_SCRATCH_HOST_DIR=\"$PWD/data/scratch\" PHASE03_TEST_FIXTURES_HOST_DIR=\"$PWD/data/fixtures\"; /usr/local/bin/docker compose -f nestjs-project/compose.yaml -f nestjs-project/compose.phase03.bind.yaml -f nestjs-project/compose.phase03.storage-test.yaml run --rm -T --no-deps -e NODE_ENV=test -e DB_HOST=db -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_PUBLIC_ENDPOINT=http://localhost:9000 -e STORAGE_REGION=us-east-1 -e STORAGE_BUCKET=streamtube-test -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret -e STORAGE_CORS_ORIGINS=http://localhost:3000 -e SI0341_STORAGE_PATH=/admission/storage -e SI0341_SCRATCH_PATH=/admission/scratch -e SI0341_FIXTURES_PATH=/admission/fixtures -e SI0341_VM_PATH=/tmp nestjs-api sh -c 'npm test -- --runInBand --runTestsByPath src/processing/upload-admission.service.spec.ts src/processing/upload-admission.service.integration-spec.ts src/storage/storage-test-writers.spec.ts src/storage/storage.service.spec.ts src/storage/storage.service.integration-spec.ts src/storage/storage-initiation.integration-spec.ts src/videos/upload-creation.service.spec.ts src/videos/upload-creation.service.integration-spec.ts src/videos/videos.module.spec.ts; ret=$?; echo B01_AFFECTED_EXIT=$ret; exit \"$ret\"'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: B01 B02 single measured serial full E2E (Docker)",
+			"type": "shell",
+			"command": "export PHASE03_MINIO_DATA_HOST_DIR=\"$PWD/data/minio\" PHASE03_WORKER_SCRATCH_HOST_DIR=\"$PWD/data/scratch\" PHASE03_TEST_FIXTURES_HOST_DIR=\"$PWD/data/fixtures\"; /usr/local/bin/docker compose -f nestjs-project/compose.yaml -f nestjs-project/compose.phase03.bind.yaml -f nestjs-project/compose.phase03.storage-test.yaml run --rm -T --no-deps --name streamtube-b01-b02-verification -e NODE_ENV=test -e DB_HOST=db -e DB_PORT=5432 -e DB_USERNAME=streamtube -e DB_PASSWORD=streamtube -e DB_NAME=streamtube_test_phase03_preflight_20261129 -e DB_DATABASE=streamtube_test_phase03_preflight_20261129 -e JWT_SECRET=phase03-preflight-access-only -e JWT_REFRESH_SECRET=phase03-preflight-refresh-only -e MAIL_HOST=mailpit -e MAIL_PORT=1025 -e QUEUE_REDIS_HOST=redis -e STORAGE_INTERNAL_ENDPOINT=http://minio:9000 -e STORAGE_PUBLIC_ENDPOINT=http://localhost:9000 -e STORAGE_REGION=us-east-1 -e STORAGE_BUCKET=streamtube-test -e STORAGE_ACCESS_KEY=phase03-test-access -e STORAGE_SECRET_KEY=phase03-test-secret -e STORAGE_CORS_ORIGINS=http://localhost:3000 -e SI0341_STORAGE_PATH=/admission/storage -e SI0341_SCRATCH_PATH=/admission/scratch -e SI0341_FIXTURES_PATH=/admission/fixtures -e SI0341_VM_PATH=/tmp nestjs-api sh -c 'measure() { echo \"B02_STAGE=$1\"; date -u; cat /sys/fs/cgroup/cpu.max /sys/fs/cgroup/cpu.stat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.events /proc/loadavg /proc/uptime; }; measure preflight; ps -eo pid,ppid,etime,args; node -p '\\''JSON.stringify({node:process.version,nodeOptions:process.env.NODE_OPTIONS??null,uvThreadpool:process.env.UV_THREADPOOL_SIZE??null,db:process.env.DB_NAME,dbDatabase:process.env.DB_DATABASE})'\\''; npm run migration:run || exit $?; npm run test:phase03:discover -- --expect src/processing/upload-admission.service.integration-spec.ts --expect src/videos/upload-creation.service.integration-spec.ts --expect src/storage/storage.service.integration-spec.ts || exit $?; measure full_start; npm test -- --runInBand; full_ret=$?; echo B01_B02_FULL_EXIT=$full_ret; measure full_end_e2e_start; npm run test:e2e -- --runInBand; e2e_ret=$?; echo B01_B02_E2E_EXIT=$e2e_ret; measure e2e_end; ps -eo pid,ppid,etime,args; if [ \"$full_ret\" -ne 0 ]; then exit \"$full_ret\"; fi; exit \"$e2e_ret\"'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.12 compiled DTO and inspect proof (Docker)",
+			"type": "shell",
+			"command": "bash nestjs-project/docker/run-phase03-tests.sh command node -e 'const {plainToInstance}=require(\"class-transformer\"); const {validate}=require(\"class-validator\"); const {CreateUploadSessionDto:D}=require(\"./dist/videos/dto/create-upload-session.dto\"); (async()=>{const good=plainToInstance(D,{title:\"  Explicit title  \",size:\"3\",filename:\"clip.mp4\"}); if(good.title!==\"Explicit title\"||(await validate(good)).length)throw Error(\"DTO valid input\"); for(const title of [undefined,\"   \",\"x\".repeat(256)]){const bad=plainToInstance(D,{title,size:\"3\",filename:\"clip.mp4\"}); if(!(await validate(bad)).some(e=>e.property===\"title\"))throw Error(\"DTO invalid input\");} const schema=D._OPENAPI_METADATA_FACTORY(); if(!schema.title.required||schema.title.minLength!==1||schema.title.maxLength!==255)throw Error(\"OpenAPI title metadata\"); console.log(\"SI0312_COMPILED_DTO_VALID_INVALID_OPENAPI_OK\",JSON.stringify(schema.title));})().catch(e=>{console.error(e);process.exitCode=1;});'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.12 missing mount rejection (Docker)",
+			"type": "shell",
+			"command": "bash -n nestjs-project/docker/run-phase03-tests.sh && sh -n nestjs-project/docker/phase03-test-executor.sh && missing=\"$PWD/data/si0312-do-not-create\"; test ! -e \"$missing\" && if PHASE03_TEST_FIXTURES_HOST_DIR=\"$missing\" bash nestjs-project/docker/run-phase03-tests.sh command true; then echo UNEXPECTED_SUCCESS; exit 1; else test ! -e \"$missing\" && echo SI0312_MISSING_MOUNT_REJECTED_NO_AUTOCREATE; fi",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.13 negative HTTP RED (Docker)",
+			"type": "shell",
+			"command": "bash nestjs-project/docker/run-phase03-tests.sh command npm run test:e2e -- --runInBand --testPathPatterns=videos-upload-sessions --testNamePattern='rejects invalid explicit title'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.13 affected HTTP (Docker)",
+			"type": "shell",
+			"command": "bash nestjs-project/docker/run-phase03-tests.sh command npm run test:e2e -- --runInBand --testPathPatterns=videos-upload-sessions",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.13 bootstrap diagnosis (Docker)",
+			"type": "shell",
+			"command": "bash nestjs-project/docker/run-phase03-tests.sh command npm run test:e2e -- --runInBand --testPathPatterns=videos-upload-sessions --testNamePattern='rejects invalid explicit title' > /tmp/si0313-bootstrap.log 2>&1; ret=$?; tail -100 /tmp/si0313-bootstrap.log; exit \"$ret\"",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.13 process diagnostics",
+			"type": "shell",
+			"command": "/usr/local/bin/docker ps --format '{{.Names}} {{.Status}}'; ps -axo pid,ppid,etime,command | grep -E 'run-phase03|preflight-mount|docker compose|docker logs' | grep -v grep; /usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T db psql -X -w -U streamtube -d streamtube_test_phase03_preflight_20261129 -P pager=off -c \"SELECT pid,state,wait_event_type,wait_event,left(query,120) FROM pg_stat_activity WHERE datname=current_database();\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 tooling (Docker)",
+			"type": "shell",
+			"command": "bash nestjs-project/docker/run-phase03-tests.sh command sh -c 'npx tsc --noEmit; type_ret=$?; npm run lint; lint_ret=$?; npm run build; build_ret=$?; printf \"SI0313_TOOLING tsc=%s lint=%s build=%s\\n\" \"$type_ret\" \"$lint_ret\" \"$build_ret\"; test \"$type_ret$lint_ret$build_ret\" = 000'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.13 inspect stalled preflight",
+			"type": "shell",
+			"command": "ps -axo pid,ppid,etime,command | grep -E 'run-phase03|preflight-mount|docker.*(inspect|volume|phase03|nestjs)' | grep -v grep; /usr/local/bin/docker ps -a --filter label=com.docker.compose.project=nestjs-project --format '{{.ID}} {{.Names}} {{.Status}}'",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 cancel owned stalled launchers",
+			"type": "shell",
+			"command": "kill -TERM 90458 90488 90517 90518 14716 14753 14780 14781 90338 90339 90341 2>/dev/null; /usr/local/bin/docker compose -f nestjs-project/compose.yaml exec -T -e NODE_OPTIONS=--max-old-space-size=364 nestjs-api sh -c 'npx tsc --noEmit; ret=$?; echo SI0313_TSC_EXIT=$ret; exit \"$ret\"'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.13 direct tooling diagnosis",
+			"type": "shell",
+			"command": "/usr/local/bin/docker exec -e NODE_OPTIONS=--max-old-space-size=364 nestjs-project-nestjs-api-1 sh -c 'npx tsc --noEmit; ret=$?; echo SI0313_TSC_EXIT=$ret; exit \"$ret\"'",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "backend: SI-03.13 daemon execution status",
+			"type": "shell",
+			"command": "/usr/local/bin/docker top nestjs-project-nestjs-api-1 -eo pid,ppid,args; /usr/local/bin/docker inspect --format 'API cpu={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}} running={{.State.Running}} oom={{.State.OOMKilled}}' nestjs-project-nestjs-api-1; ps -axo pid,ppid,etime,command | grep -E 'SI0313_TSC|run-phase03|preflight-mount' | grep -v grep; git diff --stat",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 stop owned stalled tooling",
+			"type": "shell",
+			"command": "/usr/local/bin/docker exec nestjs-project-nestjs-api-1 sh -c 'for p in /proc/[0-9]*; do read -r name < \"$p/comm\" || continue; case \"$name\" in npm*|sed) kill -TERM \"${p##*/}\" 2>/dev/null || true;; esac; done'; kill -TERM 17040 17051 16130 16142 16144 2>/dev/null; /usr/local/bin/docker top nestjs-project-nestjs-api-1 -eo pid,ppid,args",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 bounded Docker liveness",
+			"type": "shell",
+			"command": "/usr/bin/uptime; /bin/ps -axo pid,ppid,state,etime,%cpu,%mem,command | /usr/bin/grep -E 'docker|run-phase03|preflight-mount|SI0313|[j]est|[t]sc' | /usr/bin/head -65; /usr/bin/perl -e 'alarm 12; exec @ARGV' /usr/local/bin/docker info --format 'server={{.ServerVersion}} cpus={{.NCPU}} memory={{.MemTotal}}'; /usr/bin/printf 'DOCKER_INFO_EXIT=%s\\n' \"$?\"; /usr/bin/perl -e 'alarm 12; exec @ARGV' /usr/local/bin/docker ps --format '{{.ID}} {{.Names}} {{.Status}}'; /usr/bin/printf 'DOCKER_PS_EXIT=%s\\n' \"$?\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 bounded execution and mounts diagnosis",
+			"type": "shell",
+			"command": "/usr/bin/perl -e 'alarm 15; exec @ARGV' /usr/local/bin/docker stats --no-stream --format '{{.Name}} cpu={{.CPUPerc}} memory={{.MemUsage}}'; echo STATS_EXIT=$?; /usr/bin/perl -e 'alarm 8; exec @ARGV' /usr/local/bin/docker inspect --format '{{.Name}} cpu={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}} running={{.State.Running}} oom={{.State.OOMKilled}} cmd={{json .Config.Cmd}} mounts={{json .Mounts}}' nestjs-project-nestjs-api-1 nestjs-project-minio-1; echo INSPECT_EXIT=$?; /usr/bin/perl -e 'alarm 8; exec @ARGV' /usr/local/bin/docker top nestjs-project-nestjs-api-1 -eo pid,ppid,stat,etime,args; echo TOP_EXIT=$?; /usr/bin/perl -e 'alarm 8; exec @ARGV' /usr/local/bin/docker exec nestjs-project-nestjs-api-1 /bin/echo SI0313_EXEC_LIVE; echo EXEC_EXIT=$?; /usr/bin/perl -e 'alarm 8; exec @ARGV' /usr/local/bin/docker ps -a --filter ancestor=streamtube-minio:phase03-local --format '{{.ID}} {{.Names}} {{.Status}} {{.Command}}'; echo PROBES_EXIT=$?",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 identify owned probes and I/O wait",
+			"type": "shell",
+			"command": "/usr/bin/perl -e 'alarm 8; exec @ARGV' /usr/local/bin/docker inspect --format 'id={{.Id}} name={{.Name}} state={{.State.Status}} pid={{.State.Pid}} image={{.Config.Image}} entrypoint={{json .Config.Entrypoint}} cmd={{json .Config.Cmd}} mounts={{json .Mounts}}' d8eecfe9252f 208b2603a549; echo PROBE_INSPECT_EXIT=$?; /usr/bin/perl -e 'alarm 8; exec @ARGV' /usr/local/bin/docker exec nestjs-project-nestjs-api-1 /bin/sh -c 'for p in /proc/[0-9]*; do read -r name < \"$p/comm\" 2>/dev/null || continue; case \"$name\" in sed|npm*) printf \"OWNED_WAIT pid=%s name=%s wchan=\" \"${p##*/}\" \"$name\"; read -r wait < \"$p/wchan\"; printf \"%s\\n\" \"$wait\"; while IFS= read -r line; do case \"$line\" in State:*|PPid:*) printf \"%s\\n\" \"$line\";; esac; done < \"$p/status\";; esac; done; while IFS= read -r line; do case \"$line\" in *\" /home/node/app \"*) printf \"SOURCE_MOUNT %s\\n\" \"$line\";; esac; done < /proc/self/mountinfo'; echo PROC_EXIT=$?; /usr/bin/git status --short; /usr/bin/git diff --stat",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 bounded owned probe cleanup",
+			"type": "shell",
+			"command": "/usr/bin/perl -e 'alarm 8; exec @ARGV' /usr/local/bin/docker rm d8eecfe9252f0774b09ebd5bd01e418e096a652a5d626dea7b6d1fe4a3d2a76f 208b2603a54967f0afe23822530bea62fb7533081990d6ce49a819fa409fca7c; echo OWNED_CREATED_RM_EXIT=$?; /usr/bin/perl -e 'alarm 8; exec @ARGV' /usr/local/bin/docker ps -a --filter ancestor=streamtube-minio:phase03-local --format '{{.ID}} {{.Names}} {{.Status}}'; echo OWNED_PROBE_CHECK_EXIT=$?; /usr/bin/perl -e 'alarm 8; exec @ARGV' /usr/local/bin/docker ps -a --filter name=streamtube-si0312-executor --format '{{.ID}} {{.Names}} {{.Status}}'; echo EXECUTOR_CHECK_EXIT=$?",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 snapshot liveness",
+			"type": "shell",
+			"command": "/usr/bin/perl -e 'alarm 12; exec @ARGV' /usr/local/bin/docker inspect streamtube-si0313-snapshot --format 'SNAPSHOT running={{.State.Running}} cpu={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}} user={{.Config.User}} mounts={{json .Mounts}}'; /usr/bin/perl -e 'alarm 12; exec @ARGV' /usr/local/bin/docker exec -w /tmp streamtube-si0313-snapshot /bin/sh -c 'id; ls -ld /home/node/app /home/node/app/node_modules /usr/local/bin/node; test ! -f /home/node/app/.env; echo NO_ENV_EXIT=$?; node --version'; echo SNAPSHOT_LIVE_EXIT=$?",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 snapshot launch diagnosis",
+			"type": "shell",
+			"command": "/usr/bin/perl -e 'alarm 10; exec @ARGV' /usr/local/bin/docker inspect streamtube-si0313-snapshot --format 'STATE={{json .State}}'; echo INSPECT_EXIT=$?; /usr/bin/perl -e 'alarm 10; exec @ARGV' /usr/local/bin/docker logs streamtube-si0313-snapshot; echo LOGS_EXIT=$?; /usr/bin/perl -e 'alarm 10; exec @ARGV' /usr/local/bin/docker exec -w /tmp streamtube-si0313-snapshot /bin/sh -c 'id; ls -ld /home/node/app /home/node/app/node_modules; node --version'; echo EXEC_EXIT=$?; ps -axo pid,ppid,state,etime,command | grep -E '[d]ocker (run|start|exec).*si0313-snapshot|[p]erl -e alarm'",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 snapshot bounded rootfs diagnosis",
+			"type": "shell",
+			"command": "function bounded() { /usr/bin/perl -e '$limit=shift; $pid=fork(); die \"fork failed\" unless defined $pid; if (!$pid) {exec @ARGV; die \"exec failed\"} $SIG{ALRM}=sub {kill \"TERM\",$pid; $SIG{ALRM}=sub {kill \"KILL\",$pid}; alarm 2}; alarm $limit; waitpid($pid,0); $r=$?; alarm 0; exit(($r & 127) ? 128+($r & 127) : $r >> 8)' \"$@\"; }; bounded 12 /usr/local/bin/docker cp streamtube-si0313-snapshot:/home/node/app/package.json - | tar -tf -; echo IMAGE_PACKAGE_PIPE_EXIT=$?; bounded 12 /usr/local/bin/docker cp streamtube-si0313-snapshot:/home/node/app/node_modules/.package-lock.json - | tar -tf -; echo IMAGE_DEPS_PIPE_EXIT=$?; bounded 8 /usr/local/bin/docker exec -w /tmp nestjs-project-nestjs-api-1 /bin/echo EXISTING_EXEC_LIVE; echo EXISTING_EXEC_EXIT=$?; ps -axo pid,ppid,state,etime,command | grep -E '[d]ocker (run|start).*si0313-snapshot'",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 snapshot transfer and network isolation",
+			"type": "shell",
+			"command": "set -o pipefail; function bounded() { /usr/bin/perl -e '$limit=shift; $pid=fork(); die \"fork failed\" unless defined $pid; if (!$pid) {exec @ARGV; die \"exec failed\"} $SIG{ALRM}=sub {kill \"TERM\",$pid; $SIG{ALRM}=sub {kill \"KILL\",$pid}; alarm 2}; alarm $limit; waitpid($pid,0); $r=$?; alarm 0; exit(($r & 127) ? 128+($r & 127) : $r >> 8)' \"$@\"; }; COPYFILE_DISABLE=1 /usr/bin/tar -C nestjs-project --exclude='._*' -cf - src test package.json package-lock.json tsconfig.json tsconfig.build.json nest-cli.json eslint.config.mjs .prettierrc | bounded 20 /usr/local/bin/docker cp - streamtube-si0313-snapshot:/home/node/app; echo SNAPSHOT_TRANSFER_EXIT=$?; bounded 10 /usr/local/bin/docker cp streamtube-si0313-snapshot:/home/node/app/package.json - | tar -tf -; echo SNAPSHOT_PACKAGE_VERIFY_EXIT=$?; bounded 20 /usr/local/bin/docker run --name streamtube-si0313-native-probe --label streamtube.owner=si0313-snapshot --cpus=2 --memory=2g --user 1000:1000 --network none --workdir /tmp --entrypoint /usr/local/bin/node sha256:8be2f823153234f28b7aeed0175305855e49c0893d4395bf3dbd22233111180d --version; echo NO_NETWORK_NODE_EXIT=$?; bounded 8 /usr/local/bin/docker inspect streamtube-si0313-snapshot streamtube-si0313-native-probe --format '{{.Name}} state={{json .State}} mounts={{json .Mounts}}'",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 snapshot final safety and owned cleanup",
+			"type": "shell",
+			"command": "function bounded() { /usr/bin/perl -e '$limit=shift; $pid=fork(); die \"fork failed\" unless defined $pid; if (!$pid) {exec @ARGV; die \"exec failed\"} $SIG{ALRM}=sub {kill \"TERM\",$pid; $SIG{ALRM}=sub {kill \"KILL\",$pid}; alarm 2}; alarm $limit; waitpid($pid,0); $r=$?; alarm 0; exit(($r & 127) ? 128+($r & 127) : $r >> 8)' \"$@\"; }; ps -axo pid,ppid,state,etime,command | grep -E '[d]ocker (run|start).*si0313-(snapshot|native-probe)'; if ps -p 20016 -o command= | grep -q '^/usr/local/bin/docker run --name streamtube-si0313-snapshot '; then kill -TERM 20016; echo OWNED_LAUNCHER_TERM_EXIT=$?; fi; for name in streamtube-si0313-snapshot streamtube-si0313-native-probe; do owned=$(bounded 8 /usr/local/bin/docker inspect \"$name\" --format '{{index .Config.Labels \"streamtube.owner\"}} {{.State.Status}} {{.State.Pid}}'); if test \"$owned\" = 'si0313-snapshot created 0'; then bounded 10 /usr/local/bin/docker rm \"$name\"; echo \"$name REMOVE_EXIT=$?\"; else printf 'REFUSE_REMOVE %s %s\\n' \"$name\" \"$owned\"; fi; done; bounded 8 /usr/local/bin/docker ps -a --filter label=streamtube.owner=si0313-snapshot --format '{{.ID}} {{.Names}} {{.Status}}'; echo OWNED_LIST_EXIT=$?; bounded 8 /usr/local/bin/docker inspect nestjs-project-nestjs-api-1 --format 'API cpu={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}} oom={{.State.OOMKilled}} cmd={{json .Config.Cmd}}'; bounded 8 /usr/local/bin/docker top nestjs-project-nestjs-api-1 -eo pid,ppid,args; git diff --check; echo DIFF_CHECK_EXIT=$?",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 resumed bounded health",
+			"type": "shell",
+			"command": "function bounded() { /usr/bin/perl -e '$limit=shift; $pid=fork(); die unless defined $pid; if (!$pid) {exec @ARGV; die} $SIG{ALRM}=sub {kill \"TERM\",$pid; $SIG{ALRM}=sub {kill \"KILL\",$pid}; alarm 2}; alarm $limit; waitpid($pid,0); $r=$?; alarm 0; exit(($r & 127) ? 128+($r & 127) : $r >> 8)' \"$@\"; }; bounded 10 /usr/local/bin/docker inspect nestjs-project-nestjs-api-1 streamtube-si0312-executor nestjs-project-db-1 nestjs-project-minio-1 nestjs-project-redis-1 nestjs-project-mailpit-1 --format '{{.Name}} cpu={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}} user={{.Config.User}} state={{.State.Status}} pid={{.State.Pid}} oom={{.State.OOMKilled}} cmd={{json .Config.Cmd}} mounts={{json .Mounts}}'; echo INSPECT_EXIT=$?; bounded 10 /usr/local/bin/docker top streamtube-si0312-executor -eo pid,ppid,args; echo EXECUTOR_TOP_EXIT=$?; bounded 10 /usr/local/bin/docker logs --tail 35 streamtube-si0312-executor; echo LOGS_EXIT=$?; bounded 10 /usr/local/bin/docker inspect streamtube-si0313-restart-probe --format 'label={{index .Config.Labels \"streamtube.owner\"}} status={{.State.Status}} pid={{.State.Pid}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}'; echo PROBE_EXIT=$?; bounded 10 /usr/local/bin/docker exec nestjs-project-db-1 pg_isready -t 3 -U streamtube; echo PG_READY_EXIT=$?",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 resumed bounded safety",
+			"type": "shell",
+			"command": "function bounded() { /usr/bin/perl -e '$limit=shift; $pid=fork(); die unless defined $pid; if (!$pid) {exec @ARGV; die} $SIG{ALRM}=sub {kill \"TERM\",$pid; $SIG{ALRM}=sub {kill \"KILL\",$pid}; alarm 2}; alarm $limit; waitpid($pid,0); $r=$?; alarm 0; exit(($r & 127) ? 128+($r & 127) : $r >> 8)' \"$@\"; }; bounded 10 /usr/local/bin/docker exec streamtube-si0312-executor sh -c 'id; cat /sys/fs/cgroup/cpu.max /sys/fs/cgroup/memory.max; df -k /tmp /home/node/app /admission/storage; ps -eo pid,ppid,state,args'; echo EXECUTOR_EVIDENCE_EXIT=$?; bounded 10 /usr/local/bin/docker exec -e PGCONNECT_TIMEOUT=3 -e PGOPTIONS='-c statement_timeout=4000 -c default_transaction_read_only=on' nestjs-project-db-1 psql -X -w -U streamtube -d streamtube -v ON_ERROR_STOP=1 -c \"BEGIN READ ONLY; SELECT current_database(),current_setting('transaction_read_only'); SELECT count(*) AS main_application_tables FROM information_schema.tables WHERE table_schema='public'; COMMIT;\"; echo MAIN_RO_EXIT=$?; bounded 10 /usr/local/bin/docker exec -e PGCONNECT_TIMEOUT=3 -e PGOPTIONS='-c statement_timeout=4000 -c default_transaction_read_only=on' nestjs-project-db-1 psql -X -w -U streamtube -d streamtube_test_phase03_preflight_20261129 -v ON_ERROR_STOP=1 -c \"BEGIN READ ONLY; SELECT current_database(); SELECT count(*) AS migrations FROM migrations; SELECT count(*) AS reservations FROM video_resource_reservations; SELECT count(*) AS videos FROM videos; COMMIT;\"; echo DISPOSABLE_RO_EXIT=$?; identity=$(bounded 8 /usr/local/bin/docker inspect streamtube-si0312-executor --format '{{.Id}} {{index .Config.Labels \"com.docker.compose.service\"}} {{index .Config.Cmd 0}} {{index .Config.Cmd 1}}'); if test \"$identity\" = '5e3f527a5d9f2cdbb49640581e5020e6007c510aaff0f4c5e8f8909ee2b16f95 phase03-test-executor command sh'; then bounded 12 /usr/local/bin/docker stop -t 3 5e3f527a5d9f2cdbb49640581e5020e6007c510aaff0f4c5e8f8909ee2b16f95; echo OWNED_TOOLING_STOP_EXIT=$?; else printf 'REFUSE_STOP %s\\n' \"$identity\"; fi; bounded 10 /usr/local/bin/docker inspect streamtube-si0312-executor streamtube-si0313-restart-probe --format '{{.Name}} status={{.State.Status}} pid={{.State.Pid}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}'; bounded 8 /usr/local/bin/docker logs --tail 35 streamtube-si0312-executor; shasum -a 256 nestjs-project/src/database/migrations/*.ts nestjs-project/src/videos/dto/create-upload-session.dto.ts; git diff --check; echo DIFF_CHECK_EXIT=$?",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 resumed owned cleanup",
+			"type": "shell",
+			"command": "function bounded() { /usr/bin/perl -e '$limit=shift; $pid=fork(); die unless defined $pid; if (!$pid) {exec @ARGV; die} $SIG{ALRM}=sub {kill \"TERM\",$pid; $SIG{ALRM}=sub {kill \"KILL\",$pid}; alarm 2}; alarm $limit; waitpid($pid,0); $r=$?; alarm 0; exit(($r & 127) ? 128+($r & 127) : $r >> 8)' \"$@\"; }; identity=$(bounded 8 /usr/local/bin/docker inspect streamtube-si0312-executor --format '{{.Id}} {{index .Config.Labels \"com.docker.compose.service\"}} {{index .Config.Cmd 0}} {{index .Config.Cmd 1}}'); if test \"$identity\" = '5e3f527a5d9f2cdbb49640581e5020e6007c510aaff0f4c5e8f8909ee2b16f95 phase03-test-executor command sh'; then bounded 10 /usr/local/bin/docker kill --signal KILL 5e3f527a5d9f2cdbb49640581e5020e6007c510aaff0f4c5e8f8909ee2b16f95; echo OWNED_TOOLING_KILL_EXIT=$?; fi; probe=$(bounded 8 /usr/local/bin/docker inspect streamtube-si0313-restart-probe --format '{{index .Config.Labels \"streamtube.owner\"}} {{.State.Status}} {{.State.Pid}}'); if test \"$probe\" = 'si0313-restart-probe created 0'; then bounded 10 /usr/local/bin/docker rm streamtube-si0313-restart-probe; echo OWNED_PROBE_REMOVE_EXIT=$?; else printf 'REFUSE_REMOVE %s\\n' \"$probe\"; fi; bounded 8 /usr/local/bin/docker ps -a --filter name=streamtube-si03 --format '{{.ID}} {{.Names}} {{.Status}}'; bounded 8 /usr/local/bin/docker top nestjs-project-nestjs-api-1 -eo pid,ppid,args; bounded 8 /usr/local/bin/docker inspect nestjs-project-nestjs-api-1 --format 'API cpu={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}} oom={{.State.OOMKilled}} cmd={{json .Config.Cmd}}'; git diff --check; echo DIFF_CHECK_EXIT=$?",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: SI-03.13 resumed document verification",
+			"type": "shell",
+			"command": "git diff --check && echo DIFF_CHECK_EXIT=0; shasum -a 256 nestjs-project/src/videos/dto/create-upload-session.dto.ts nestjs-project/src/database/migrations/1796068713423-AddVideoTitle.ts; git diff --stat; /usr/bin/grep -n 'Retomada após restart\\|Retomada2026' docs/phases/phase-03-videos/si-03.13-evidence.md docs/phases/phase-03-videos/progress.md",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backend: authorized dangling build cache cleanup",
+			"type": "shell",
+			"command": "/usr/local/bin/docker builder prune --force; ret=$?; printf '\\nBUILD_CACHE_PRUNE_EXIT=%s\\n' \"$ret\"; exit \"$ret\"",
+			"isBackground": false,
+			"problemMatcher": []
+		}
+	]
+}

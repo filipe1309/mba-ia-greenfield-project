@@ -45,9 +45,9 @@ O projeto é um monorepo baseado em containers Docker. Cada subprojeto sobe sua 
 - **API** (NestJS 11) — regras de negócio, autenticação (JWT + refresh token rotation), envio de e-mails e acesso ao banco.
 - **Database** (PostgreSQL 17) — usuários, canais e tokens de autenticação.
 - **Email Service** (Mailpit) — captura os e-mails transacionais (confirmação de conta e recuperação de senha) em uma UI local.
-- **Video Worker** (FFmpeg) — processamento de vídeos *(planejado — Fase 03)*.
-- **Object Storage** (S3/MinIO) — arquivos de vídeo e thumbnails *(planejado — Fase 03)*.
-- **Message Queue** — fila de processamento de vídeos *(planejado — Fase 03)*.
+- **Video Worker** (FFmpeg) — worker lean separado, implementado em fonte; validação runtime pendente.
+- **Object Storage** (S3/MinIO) — arquivos de vídeo e thumbnails; integração atual da Fase03 pendente de validação.
+- **Message Queue** (BullMQ/Redis) — outbox/relay e consumer implementados em fonte, ainda não qualificados no fluxo completo.
 
 O diagrama de arquitetura completo (C4) está em `docs/diagrams/software-arch.mermaid`.
 
@@ -57,11 +57,15 @@ Os dois subprojetos têm stacks Docker **separadas**. Suba primeiro o backend, r
 
 ### 1. Backend (NestJS + PostgreSQL + Mailpit)
 
+**Atualização de validação — 2026-12-03:** o responsável declarou ter concluído manualmente as execuções e comprovações, inclusive do ajuste operacional da API, sem salvar os resultados. Considere as execuções concluídas por esse relato; não há logs ou resultados individualizados arquivados para verificação independente. As menções de validação pendente abaixo descrevem o checkpoint anterior. Ver [registro e limites da declaração](docs/phases/phase-03-videos/progress.md#encerramento-declarado-pelo-responsável--2026-12-03).
+
+**Fase03, fonte2026-12-03:** antes de qualquer startup, seguir o [checklist de dados/binds e validação](docs/plano-execucao-desafio-fase-03.md#checklist-exato-de-validação-pendente--executar-somente-depois). Não ocultar volumes MinIO populados com binds vazios; paths devem existir e ser medidos. Compose declara MinIO/Redis/worker e inicia a API por padrão com `npm run start`, exigindo dependências, env e migrations preparados. A sequência de preparação abaixo mantém a API explicitamente ociosa e não inicia o worker; depois inicia HTTP em watch mode. Em ambiente já preparado, o Compose padrão inicia API e worker, sem instalar dependências ou aplicar migrations automaticamente. Ajuste operacional ainda sem execução/comprovação. Não executar a sequência contra dados de testes ou do usuário sem confirmar o destino.
+
 ```bash
 cd nestjs-project
 
-# Sobe API, banco e Mailpit
-docker compose up -d
+# Após preflight: infraestrutura + container API (sem iniciar HTTP ou worker)
+NESTJS_API_COMMAND='tail -f /dev/null' docker compose up -d db mailpit minio redis nestjs-api
 
 # Instala dependências (apenas na primeira vez)
 docker compose exec nestjs-api npm install
@@ -103,10 +107,12 @@ A aplicação ficará disponível em **http://localhost:3001**.
 
 ### Backend (Jest)
 
+**Não usar o banco principal:** as suítes limpam dados. Para Fase03 usar o [executor Docker guardado e serial](docs/plano-execucao-desafio-fase-03.md#checklist-exato-de-validação-pendente--executar-somente-depois), com DB_NAME/DB_DATABASE descartáveis idênticos e sem worker consumindo a infraestrutura compartilhada. Os comandos genéricos abaixo só se aplicam a um container já configurado para banco/serviços descartáveis.
+
 ```bash
 cd nestjs-project
-docker compose exec nestjs-api npm test               # unitários + integração
-docker compose exec nestjs-api npm run test:e2e       # end-to-end (HTTP via supertest)
+docker compose exec nestjs-api npm test -- --runInBand # unitários + integração
+docker compose exec nestjs-api npm run test:e2e -- --runInBand # HTTP via supertest
 docker compose exec nestjs-api npm run test:cov       # cobertura
 ```
 
@@ -125,6 +131,22 @@ Sufixos: `*.test.ts(x)` (unitário), `*.integration.test.ts(x)` (Route Handlers 
 ## ✅ Funcionalidades implementadas
 
 **Fase 01 — Configuração base** e **Fase 02 — Autenticação** estão concluídas (backend + frontend).
+
+### Vídeos (Fase03) — implementado em fonte, validação pendente
+
+Módulo privado owner-only: título/rascunho, upload multipart direto ao MinIO até10.000.000.000 bytes, completion/outbox e processamento BullMQ em worker separado. [Compose](nestjs-project/compose.yaml) seleciona [Dockerfile.runtime](nestjs-project/docker/worker/Dockerfile.runtime) e [LeanMediaModule](nestjs-project/src/processing/lean-media.module.ts), não o protótipo avançado desabilitado. Produz metadados, MP4 compatível com schema e JPEG; finalização fenced usa migrations existentes.
+
+| Método & rota | Fonte implementada |
+| --- | --- |
+| `POST /videos/upload-sessions` | Cria título/draft/sessão |
+| `POST /videos/:videoId/upload-sessions/:sessionId/part-urls` | Assina/renova partes MD5 para PUT direto ao storage |
+| `GET /videos/:videoId/upload-sessions/:sessionId/parts` | Lista partes |
+| `POST /videos/:videoId/upload-sessions/:sessionId/completion` | 202 e intenção durável de processamento |
+| `DELETE /videos/:videoId/upload-sessions/:sessionId` | Aborto conservador; incerteza pode retornar503 |
+| `GET /videos/:videoId` | Status privado |
+| `GET`/`HEAD /videos/:videoId/stream`, `/download`, `/thumbnail` | 307 para URL assinada; bytes/Range/download no storage |
+
+Controllers: [upload/status](nestjs-project/src/videos/videos.controller.ts) e [leitura](nestjs-project/src/videos/video-read.controller.ts). Não há UI de vídeos nem acesso anônimo nesta fase. Capacidade é verificada instantaneamente com caps por arquivo, não quota/reserva durável; originais/reservas e objetos incertos são retidos. Completion ambíguo pode permanecer503; reconciliador não automático. Harnesses integrados/browser/10GB e toda a [validação pendente](docs/plano-execucao-desafio-fase-03.md#checklist-exato-de-validação-pendente--executar-somente-depois) ainda precisam de evidência real.383/383+52/52 são baseline histórico, não testes novos; fase/DoD não completos.
 
 ### Autenticação (Fase 02)
 
@@ -173,7 +195,7 @@ green-field-ia-project/
 │   │   ├── config/                      # Configs namespaced (Joi)
 │   │   └── database/                    # data-source, migrations e seeds
 │   ├── test/                            # Testes e2e
-│   ├── compose.yaml                     # Docker Compose (API + PostgreSQL + Mailpit)
+│   ├── compose.yaml                     # API + PostgreSQL + Mailpit + MinIO + Redis + worker lean
 │   └── Dockerfile.dev
 ├── next-frontend/                       # Frontend (Next.js 16, App Router)
 │   ├── app/                             # Rotas, layouts, páginas e Route Handlers BFF
@@ -195,7 +217,7 @@ green-field-ia-project/
 |------|-----------|--------|
 | **01** | Configuração Base do Projeto | ✅ Concluída |
 | **02** | Cadastro, Login e Gerenciamento de Conta | ✅ Concluída |
-| **03** | Upload e Processamento de Vídeos | ⏳ Planejada |
+| **03** | Upload e Processamento de Vídeos | ⏳ Fonte implementada; validação/aceite pendentes |
 | **04** | Gerenciamento de Vídeos e Canal | ⏳ Planejada |
 | **05** | Página de Visualização do Vídeo | ⏳ Planejada |
 | **06** | Interações Sociais (Likes, Comentários, Inscrições) | ⏳ Planejada |

@@ -1,0 +1,55 @@
+# Opt-in one-off executor. Never changes the API runtime service.
+services:
+  phase03-test-executor:
+    image: ${PHASE03_TEST_IMAGE:-nestjs-project-nestjs-api}
+    profiles: [phase03-tools]
+    user: "1000:1000"
+    working_dir: /home/node/app
+    mem_limit: 2g
+    cpus: 2.0
+    environment:
+      NODE_ENV: test
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USERNAME: streamtube
+      DB_PASSWORD: streamtube
+      DB_NAME: streamtube_test_phase03_preflight_20261129
+      DB_DATABASE: streamtube_test_phase03_preflight_20261129
+      JWT_SECRET: phase03-preflight-access-only
+      JWT_REFRESH_SECRET: phase03-preflight-refresh-only
+      MAIL_HOST: mailpit
+      MAIL_PORT: "1025"
+      QUEUE_REDIS_HOST: redis
+      STORAGE_INTERNAL_ENDPOINT: http://minio:9000
+      STORAGE_PUBLIC_ENDPOINT: http://localhost:9000
+      STORAGE_REGION: us-east-1
+      STORAGE_BUCKET: streamtube-test
+      STORAGE_ACCESS_KEY: phase03-test-access
+      STORAGE_SECRET_KEY: phase03-test-secret
+      STORAGE_CORS_ORIGINS: http://localhost:3000
+      SI0341_STORAGE_PATH: /admission/storage
+      SI0341_SCRATCH_PATH: /admission/scratch
+      SI0341_FIXTURES_PATH: /admission/fixtures
+      SI0341_VM_PATH: /tmp
+    volumes:
+      - type: bind
+        source: .
+        target: /home/node/app
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PHASE03_MINIO_DATA_HOST_DIR:?Existing MinIO directory required}
+        target: /admission/storage
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PHASE03_WORKER_SCRATCH_HOST_DIR:?Existing scratch directory required}
+        target: /admission/scratch
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PHASE03_TEST_FIXTURES_HOST_DIR:?Existing fixture directory required}
+        target: /admission/fixtures
+        bind:
+          create_host_path: false
+    entrypoint: ["/bin/sh", "docker/phase03-test-executor.sh"]

@@ -2,29 +2,40 @@
 
 ## Project Overview
 
-StreamTube — a video sharing platform (YouTube-like). Users can upload, manage, and publish videos. Anonymous users can watch freely; social features (comments, subscriptions, likes) require authentication.
+StreamTube — a video sharing platform (YouTube-like). The product roadmap includes publishing and anonymous viewing; the current Phase 03 backend implementation is private/owner-only and pending runtime validation. Video UI, publishing and social features are outside this phase.
 
 More info in the project overview: [docs/project-plan.md](docs/project-plan.md)
 
 ## Repository Structure
 
-This is a monorepo with two main areas:
+This is a monorepo with three main areas:
 
-- `nestjs-project/` — Backend API (NestJS 11, TypeScript, Express). Contains modules for users, channels, videos, comments, etc.
+- `nestjs-project/` — Backend API (NestJS 11, TypeScript, Express), auth/users/channels, videos/storage and separate processing worker.
 - `docs/` — Project documentation, architecture diagrams, and planning.
-- `next-frontend/` (Next.js) — not yet initialized
+- `next-frontend/` — existing Next.js frontend/auth foundation; video UI is not part of Phase 03.
 
 ## Architecture (C4 Container Diagram)
 
 See `docs/diagrams/software-arch.mermaid` for the full diagram. Key containers:
 
 - **Frontend** (Next.js) → calls API via REST, streams from Object Storage
-- **API** (Nest.js) → business rules, auth, reads/writes DB, uploads to storage, publishes jobs to queue, sends emails
+- **API** (Nest.js) → business rules, auth, DB, signs direct multipart uploads and commits processing outbox; never transports video bodies
 - **Video Worker** (FFmpeg) → consumes jobs from queue, processes videos, updates DB and storage
 - **Database** (PostgreSQL) → users, channels, videos, comments, likes
 - **Object Storage** (S3/MinIO) → video files and thumbnails
-- **Message Queue** (TBD) → video processing job queue
+- **Message Queue** (BullMQ/Redis) → separate worker relays the transactional outbox and consumes processing jobs
 - **Email Service** (SMTP) → account confirmation and password recovery
+
+## Videos — source implementation, 2026-12-03
+
+**Latest validation status (2026-12-03):** the maintainer reports completing the executions and checks manually, including the operational API adjustment, and asks that they be considered done. Results were not saved; no exact tested SHA, commands, exit codes or counts were provided. This supersedes pending-execution statements below as maintainer-reported completion only, not independent assistant verification. Preserve known technical limitations and historical evidence; do not infer new test totals, a fresh documentary `clean` or missing harness implementation. See the [completion declaration](docs/phases/phase-03-videos/progress.md#encerramento-declarado-pelo-responsável--2026-12-03).
+
+- [Backend instructions](nestjs-project/CLAUDE.md) describe the implemented modules and boundaries. [Compose](nestjs-project/compose.yaml) selects [Dockerfile.runtime](nestjs-project/docker/worker/Dockerfile.runtime) and [bootstrapWorker](nestjs-project/src/worker-main.ts) with `LeanMediaModule`; the default lean worker is not disabled. Only the legacy advanced prototype remains disabled. Compose starts the API with `npm run start` and enables video HTTP registration; infrastructure-only/maintenance startup must explicitly use `NESTJS_API_COMMAND='tail -f /dev/null'` and select services without the worker. Dependencies, environment and migrations remain prerequisites; startup is not runtime-certified.
+- [Upload controller](nestjs-project/src/videos/videos.controller.ts): `POST /videos/upload-sessions`; `POST /videos/:videoId/upload-sessions/:sessionId/part-urls`; `GET /videos/:videoId/upload-sessions/:sessionId/parts`; `POST /videos/:videoId/upload-sessions/:sessionId/completion`; `DELETE /videos/:videoId/upload-sessions/:sessionId`; `GET /videos/:videoId`. Draft/title, direct-to-MinIO multipart up to 10,000,000,000 bytes and atomic processing/outbox are present in source.
+- [Read controller](nestjs-project/src/videos/video-read.controller.ts): `GET`/`HEAD /videos/:videoId/stream`, `/videos/:videoId/download`, `/videos/:videoId/thumbnail`. Owner JWT required; ready artifacts redirect307 to signed storage URLs. Storage, not API, serves bytes/Range/download.
+- Worker concurrency1/2CPU/2GiB/128 PIDs, streamed original hashing, metadata, schema-compatible MP4/H264/yuv420p plus JPEG and fenced finalization use the existing schema. Instantaneous disk checks/per-file caps are not a total quota or durable processing reservation. Originals/reservations and uncertain remote objects are retained; completion ambiguity can remain503 and advanced reconciliation is not automatic.
+- Before any deployment/test, inspect actual existing MinIO binds AND populated named volumes; never hide/migrate/delete data implicitly. Missing bind sources must fail, not auto-create. See the [pending validation checklist](docs/plano-execucao-desafio-fase-03.md#checklist-exato-de-validação-pendente--executar-somente-depois) for exact Docker commands and disposable-DB isolation.
+- **Source implemented, validation pending, not accepted:** image/bootstrap/real fixtures/10GB/stream-download/full suites/tsc/lint/build and updated OpenAPI remain to be demonstrated. Historical383/383+52/52 is not evidence for current changes. Future-schema registry tests are explicitly prototype-only, not production coverage. Do not equate editor diagnostics or historical documentary clean with DoD completion.
 
 ## Docker Networking
 

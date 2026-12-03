@@ -10,12 +10,28 @@ import databaseConfig from './config/database.config';
 import mailConfig from './config/mail.config';
 import swaggerConfig from './config/swagger.config';
 import { envValidationSchema } from './config/env.validation';
+import storageConfig from './config/storage.config';
+import queueConfig from './config/queue.config';
+import mediaConfig from './config/media.config';
+import resourcesConfig from './config/resources.config';
+import { VideosPersistenceModule } from './videos/videos-persistence.module';
+import { VideosModule } from './videos/videos.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [appConfig, authConfig, databaseConfig, mailConfig, swaggerConfig],
+      load: [
+        appConfig,
+        authConfig,
+        databaseConfig,
+        mailConfig,
+        swaggerConfig,
+        storageConfig,
+        queueConfig,
+        mediaConfig,
+        resourcesConfig,
+      ],
       validationSchema: envValidationSchema,
       validationOptions: { allowUnknown: true, abortEarly: false },
     }),
@@ -34,6 +50,10 @@ import { envValidationSchema } from './config/env.validation';
       }),
     }),
     AuthModule,
+    VideosPersistenceModule,
+    ...(process.env.VIDEO_UPLOAD_HTTP_ENABLED === 'true'
+      ? [VideosModule.runtime()]
+      : []),
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -25,6 +25,26 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## StreamTube video worker (2026-12-03 source implementation)
+
+**Validation update — 2026-12-03:** the maintainer reports completing the executions and checks manually, including the operational API adjustment, and asks that they be considered done. Results were not saved, and the exact tested SHA was not supplied. Pending-execution statements below are historical checkpoints, superseded by this declaration, not by assistant-observed evidence. Known technical limitations and missing automated harnesses remain unchanged. See the [completion record](../docs/phases/phase-03-videos/progress.md#encerramento-declarado-pelo-responsável--2026-12-03).
+
+The default [compose.yaml](compose.yaml) now declares MinIO, Redis and a separate `video-worker` (2 CPU/2 GiB, concurrency 1). Compose overrides the development image's idle command with `npm run start`, starting the API with video HTTP registration enabled. Installed dependencies, local environment configuration and applied database migrations remain prerequisites; startup does not install dependencies or run migrations automatically. For maintenance or isolated test setup, invoke Compose with `NESTJS_API_COMMAND='tail -f /dev/null'` and explicitly select services without the worker. This operational adjustment has not been executed or runtime-validated.
+
+The production source entrypoint is [src/worker-main.ts](src/worker-main.ts), using [src/processing/lean-media.module.ts](src/processing/lean-media.module.ts) and [docker/worker/Dockerfile.runtime](docker/worker/Dockerfile.runtime). It implements downloading originals directly from S3 to a unique scratch directory, metadata extraction, schema-compatible MP4 plus JPEG and atomic fenced finalization. Upload bytes never pass through the API. Existing stream/download resolvers implement redirects to signed storage URLs with native Range support. These are source observations, not runtime results.
+
+Use the already existing root data/minio and data/scratch directories, writable by container UID 1000, or configure `PHASE03_MINIO_DATA_HOST_DIR` and `PHASE03_WORKER_SCRATCH_HOST_DIR`. Missing host directories are not auto-created. **Do not switch a populated MinIO named volume to a bind without checking its data; this change does not copy, migrate or delete that volume.** MinIO and capacity mounts must point to the same directory. Credentials, region, bucket and public signed-URL endpoint come from the existing local environment; container-internal endpoints use service names.
+
+The runner retains bounded diagnostics/timeouts, abort-and-join and per-file size limits. Output allocation comes from measured free space, not an assumed relationship to input size. Shared writers can still exhaust disk; such attempts fail/retry. Originals, winning artifacts and reservations are not removed. Crash-orphaned attempts may require reconciliation. Existing auth/owner restrictions remain in force.
+
+The advanced disabled worker/proof packaging is preserved separately and is not selected by Compose. No new migration or dependency version was introduced. See [CLAUDE.md](CLAUDE.md) for precise implementation boundaries.
+
+**Validation pending:** all changes were made offline as requested. Added unit/DI/PostgreSQL test sources have not run; image build, FFmpeg 5.1.9 package availability, MinIO interoperability, 10GB upload, full tests, TypeScript and lint are not certified. The future-schema registry suite is preserved as [prototype-test](src/videos/processing-writer-registry.service.prototype-test.ts), guarded by a dedicated opt-in script/config; exact source search found the old integration-spec absent and default/integration regex remain unchanged. Relocation is closed in source only, not executable discovery. Its future schema is not a lean-runtime prerequisite.
+
+Lean validates playback by probe/faststart, not full MP4 decode; JPEG is decoded. Frozen/ambiguous completion with absent HEAD can remain503; the separate success reconciler is not automatically composed. Integrated real-media/browser/10GB harnesses remain pending. Follow the [single validation checklist with Docker commands and existing-data preflight](../docs/plano-execucao-desafio-fase-03.md#checklist-exato-de-validação-pendente--executar-somente-depois), never a populated principal database. No broad prototype activation/advanced packaging is required by the approved minimal revision. Historical383/383+52/52 does not validate current changes; the challenge DoD is not claimed complete.
+
+The generic Nest starter commands below are reference only: run Node/npm inside Docker, never on the host. A bare Compose up now starts the API and worker; infrastructure-only startup must set `NESTJS_API_COMMAND='tail -f /dev/null'` and name db/mailpit/minio/redis/nestjs-api explicitly after preflight. Do not let the API or production worker consume the destructive test environment.
+
 ## Project setup
 
 ```bash

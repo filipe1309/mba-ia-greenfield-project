@@ -44,6 +44,23 @@ describe('ChannelsService (integration)', () => {
   }
 
   describe('createChannel', () => {
+    it('looks up only the channel of the requested user and returns null when absent', async () => {
+      const owner = await createUser();
+      const other = await createUser();
+      const absent = await createUser();
+      const ownChannel = await channelsService.createChannel(
+        owner.id,
+        'owner@example.com',
+      );
+      const otherChannel = await channelsService.createChannel(
+        other.id,
+        'other@example.com',
+      );
+      const lookup = channelsService;
+      expect((await lookup.findByUserId(owner.id))?.id).toBe(ownChannel.id);
+      expect((await lookup.findByUserId(other.id))?.id).toBe(otherChannel.id);
+      expect(await lookup.findByUserId(absent.id)).toBeNull();
+    });
     it('persists a channel derived from email', async () => {
       const user = await createUser();
 

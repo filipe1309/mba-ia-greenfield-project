@@ -1,0 +1,15 @@
+# Explicit opt-in local capacity adapter. Base API remains tail-only and keeps
+# its0.5CPU/512MiB caps. Use alongside compose.phase03.bind.yaml so both paths
+# identify the SAME existing MinIO data directory; preflight before deployment.
+services:
+  nestjs-api:
+    environment:
+      VIDEO_UPLOAD_HTTP_ENABLED: "true"
+      VIDEO_STORAGE_CAPACITY_PATH: /admission/storage
+      VIDEO_STORAGE_OTHER_GROWTH_BYTES: "4294967296"
+    volumes:
+      - type: bind
+        source: ${PHASE03_MINIO_DATA_HOST_DIR:?Existing MinIO directory required}
+        target: /admission/storage
+        bind:
+          create_host_path: false
