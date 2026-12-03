@@ -1,6 +1,17 @@
 # phase-03-videos — Progress
 
-**Status:** in_progress
+**Status:** concluído por declaração do responsável; sem resultados de execução arquivados.
+
+## Encerramento declarado pelo responsável — 2026-12-03
+
+Após a publicação do ajuste operacional da API, o responsável informou ter realizado manualmente as execuções e comprovações e solicitou considerá-las feitas, esclarecendo que não salvou os resultados. As pendências de execução são consideradas encerradas por essa declaração, não por nova execução ou auditoria do assistente. O último commit publicado nesta conversa foi `aead7c0c93252a9cc246c8ff339fa06a86d4951b`; não foi informado o SHA exato efetivamente executado.
+
+Não foram fornecidos comandos, códigos de saída, contagens, logs, hashes de arquivos, configuração do ambiente ou resultados individualizados. Não atribuir a essa declaração números históricos de testes, um novo veredito documental `clean`, criação de harnesses ausentes ou resolução das limitações técnicas conhecidas. A DoD foi declarada atendida pelo responsável, sem comprovação arquivada para verificação independente.
+
+Este registro prevalece sobre as menções de execução pendente abaixo, preservadas como histórico do trabalho do assistente. Contagens antigas de SIs aceitos e evidências históricas não foram recalculadas nem transformadas em resultados novos.
+
+## Histórico anterior à declaração de encerramento
+
 **Ajuste operacional2026-12-03 — fonte somente:** Compose passa a iniciar a API com `npm run start` por padrão, sem alterar Dockerfile.dev, limites, dependências ou migrations. Manutenção/preparação de testes exige `NESTJS_API_COMMAND='tail -f /dev/null'` e seleção explícita sem worker. Instruções de startup atualizadas; nenhuma execução, teste, build, migration ou comprovação runtime nesta alteração, conforme solicitado pelo usuário. Aceites/DoD e evidências históricas abaixo permanecem inalterados.
 **Revisão vigente2026-12-03 — mínimo DESAFIO:** fluxo principal implementado em fonte e pronto para validação, **não plano finalizado/aceito**. Este adendo prevalece sobre checkpoints/estados conflitantes abaixo, preservados como histórico. SI-03.13–16 têm fonte presente/validação pendente; SI-03.17 segue aberto, inclusive harnesses integrado/browser/10GB. Worker lean selecionado no Compose/Dockerfile.runtime/bootstrapWorker; só o protótipo avançado permanece desabilitado. Gate mínimo e [checklist único com comandos](../../plano-execucao-desafio-fase-03.md#checklist-exato-de-validação-pendente--executar-somente-depois) substituem extras futuros antigos, sem dispensar full/E2E/tsc/lint/build/bootstrap/mídia/10GB/stream-download reais. Completion freeze/crash+HEAD ausente pode reter503, reconciliador não automático; sem promessa de recovery completo. Nenhum comando/runtime/teste/Git nesta passagem documental;383/383+52/52 são baseline histórico, não nova execução. Sem novo clean/freshness/aceite;1/6 ativos e5/24 históricos preservados.
 

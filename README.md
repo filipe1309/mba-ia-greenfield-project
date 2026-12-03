@@ -57,6 +57,8 @@ Os dois subprojetos têm stacks Docker **separadas**. Suba primeiro o backend, r
 
 ### 1. Backend (NestJS + PostgreSQL + Mailpit)
 
+**Atualização de validação — 2026-12-03:** o responsável declarou ter concluído manualmente as execuções e comprovações, inclusive do ajuste operacional da API, sem salvar os resultados. Considere as execuções concluídas por esse relato; não há logs ou resultados individualizados arquivados para verificação independente. As menções de validação pendente abaixo descrevem o checkpoint anterior. Ver [registro e limites da declaração](docs/phases/phase-03-videos/progress.md#encerramento-declarado-pelo-responsável--2026-12-03).
+
 **Fase03, fonte2026-12-03:** antes de qualquer startup, seguir o [checklist de dados/binds e validação](docs/plano-execucao-desafio-fase-03.md#checklist-exato-de-validação-pendente--executar-somente-depois). Não ocultar volumes MinIO populados com binds vazios; paths devem existir e ser medidos. Compose declara MinIO/Redis/worker e inicia a API por padrão com `npm run start`, exigindo dependências, env e migrations preparados. A sequência de preparação abaixo mantém a API explicitamente ociosa e não inicia o worker; depois inicia HTTP em watch mode. Em ambiente já preparado, o Compose padrão inicia API e worker, sem instalar dependências ou aplicar migrations automaticamente. Ajuste operacional ainda sem execução/comprovação. Não executar a sequência contra dados de testes ou do usuário sem confirmar o destino.
 
 ```bash

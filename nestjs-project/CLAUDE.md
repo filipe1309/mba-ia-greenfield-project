@@ -1,5 +1,9 @@
 # CLAUDE.md
 
+## Maintainer-reported validation — 2026-12-03
+
+The maintainer reports completing the executions and checks manually and asks that they be considered done, but did not save results or identify the exact tested SHA. This supersedes pending-execution statements below as a maintainer declaration, not assistant-observed test results or independent DoD certification. No commands, exit codes, test counts or runtime artifacts are reconstructed. Known implementation limitations remain unchanged. See the [completion record](../docs/phases/phase-03-videos/progress.md#encerramento-declarado-pelo-responsável--2026-12-03).
+
 ## Environment Startup Verification
 
 **Default behavior:** starting the environment means starting **only infrastructure services** (database, mail, etc.) — **never** start the NestJS application server unless the user explicitly asks to run/serve the project (e.g., "rode o projeto", "suba o servidor", "run the app").

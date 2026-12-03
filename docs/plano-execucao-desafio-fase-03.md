@@ -2,7 +2,7 @@
 
 **Data:** 2026-11-29
 **Ferramenta escolhida:** GitHub Copilot no VS Code
-**Status:** implementação mínima em fonte pronta para validação do fluxo principal (revisão aprovada de 2026-12-03); runtime/DoD/aceite pendentes. Contagens aceitas preservadas: 1/6 ativos e 5/24 históricos.
+**Status:** execuções, comprovações e DoD consideradas concluídas por declaração do responsável em 2026-12-03, sem resultados salvos ou verificação independente pelo assistente. Ver [registro de encerramento e limites da declaração](phases/phase-03-videos/progress.md#encerramento-declarado-pelo-responsável--2026-12-03). Os checkpoints e o checklist abaixo preservam o roteiro anterior; não são logs das execuções manuais. Contagens históricas não foram recalculadas.
 
 ## Revisão vigente — mínimo DESAFIO, 2026-12-03
 
