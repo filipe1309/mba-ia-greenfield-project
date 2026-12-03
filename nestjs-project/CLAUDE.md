@@ -21,8 +21,8 @@ Only start the NestJS dev server (`npm run start:dev`) when the user **explicitl
 This project runs inside Docker. Always use the container for development:
 
 ```bash
-# After existing-data/bind preflight, start infrastructure only (not the worker)
-docker compose up -d db mailpit minio redis nestjs-api
+# After existing-data/bind preflight, explicitly keep API idle; no worker
+NESTJS_API_COMMAND='tail -f /dev/null' docker compose up -d db mailpit minio redis nestjs-api
 
 # Install dependencies (first time only)
 docker compose exec nestjs-api npm install
@@ -37,7 +37,7 @@ Services:
 - `mailpit` — SMTP/mail UI; `minio` — private S3-compatible storage; `redis` — BullMQ broker
 - `video-worker` — opt into execution explicitly; declared by default Compose, not part of infrastructure-only startup above
 
-Before any Compose startup, follow the [existing-data/bind preflight and disposable-DB checklist](../docs/plano-execucao-desafio-fase-03.md#checklist-exato-de-validação-pendente--executar-somente-depois). A bare `docker compose up -d` now includes the processing worker; do not use it as an infrastructure-only command or alongside destructive shared test suites.
+Before any Compose startup, follow the [existing-data/bind preflight and disposable-DB checklist](../docs/plano-execucao-desafio-fase-03.md#checklist-exato-de-validação-pendente--executar-somente-depois). Compose now defaults the API command to `npm run start`; dependencies, environment and applied migrations must already be prepared. A bare `docker compose up -d` starts both API and worker; do not use it as an infrastructure-only command or alongside destructive shared test suites. Infrastructure-only startup must explicitly set `NESTJS_API_COMMAND='tail -f /dev/null'` as above. Do not launch a second server with `exec` when the default HTTP command is already running. The operational change remains runtime-unverified.
 
 All verification and teardown commands run on the **host machine**:
 

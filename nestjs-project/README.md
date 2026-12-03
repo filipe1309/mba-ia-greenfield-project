@@ -27,7 +27,7 @@
 
 ## StreamTube video worker (2026-12-03 source implementation)
 
-The default [compose.yaml](compose.yaml) now declares MinIO, Redis and a separate `video-worker` (2 CPU/2 GiB, concurrency 1). The API remains tail-only until explicitly started; its video HTTP module is enabled by Compose. Existing database migrations and local environment configuration are prerequisites, not run automatically by the worker.
+The default [compose.yaml](compose.yaml) now declares MinIO, Redis and a separate `video-worker` (2 CPU/2 GiB, concurrency 1). Compose overrides the development image's idle command with `npm run start`, starting the API with video HTTP registration enabled. Installed dependencies, local environment configuration and applied database migrations remain prerequisites; startup does not install dependencies or run migrations automatically. For maintenance or isolated test setup, invoke Compose with `NESTJS_API_COMMAND='tail -f /dev/null'` and explicitly select services without the worker. This operational adjustment has not been executed or runtime-validated.
 
 The production source entrypoint is [src/worker-main.ts](src/worker-main.ts), using [src/processing/lean-media.module.ts](src/processing/lean-media.module.ts) and [docker/worker/Dockerfile.runtime](docker/worker/Dockerfile.runtime). It implements downloading originals directly from S3 to a unique scratch directory, metadata extraction, schema-compatible MP4 plus JPEG and atomic fenced finalization. Upload bytes never pass through the API. Existing stream/download resolvers implement redirects to signed storage URLs with native Range support. These are source observations, not runtime results.
 
@@ -41,7 +41,7 @@ The advanced disabled worker/proof packaging is preserved separately and is not 
 
 Lean validates playback by probe/faststart, not full MP4 decode; JPEG is decoded. Frozen/ambiguous completion with absent HEAD can remain503; the separate success reconciler is not automatically composed. Integrated real-media/browser/10GB harnesses remain pending. Follow the [single validation checklist with Docker commands and existing-data preflight](../docs/plano-execucao-desafio-fase-03.md#checklist-exato-de-validação-pendente--executar-somente-depois), never a populated principal database. No broad prototype activation/advanced packaging is required by the approved minimal revision. Historical383/383+52/52 does not validate current changes; the challenge DoD is not claimed complete.
 
-The generic Nest starter commands below are reference only: run Node/npm inside Docker, never on the host. A bare Compose up now starts the worker as well; infrastructure-only startup must name db/mailpit/minio/redis/nestjs-api explicitly after preflight. Do not let the production worker consume the destructive test environment.
+The generic Nest starter commands below are reference only: run Node/npm inside Docker, never on the host. A bare Compose up now starts the API and worker; infrastructure-only startup must set `NESTJS_API_COMMAND='tail -f /dev/null'` and name db/mailpit/minio/redis/nestjs-api explicitly after preflight. Do not let the API or production worker consume the destructive test environment.
 
 ## Project setup
 

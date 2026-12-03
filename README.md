@@ -57,13 +57,13 @@ Os dois subprojetos têm stacks Docker **separadas**. Suba primeiro o backend, r
 
 ### 1. Backend (NestJS + PostgreSQL + Mailpit)
 
-**Fase03, fonte2026-12-03:** antes de qualquer startup, seguir o [checklist de dados/binds e validação](docs/plano-execucao-desafio-fase-03.md#checklist-exato-de-validação-pendente--executar-somente-depois). Não ocultar volumes MinIO populados com binds vazios; paths devem existir e ser medidos. Compose agora também declara MinIO/Redis/worker. O comando abaixo inicia só infraestrutura e o container API tail-only; worker e servidor exigem início explícito, env/migrations e isolamento corretos. Não executar a sequência contra dados de testes ou do usuário sem confirmar o destino.
+**Fase03, fonte2026-12-03:** antes de qualquer startup, seguir o [checklist de dados/binds e validação](docs/plano-execucao-desafio-fase-03.md#checklist-exato-de-validação-pendente--executar-somente-depois). Não ocultar volumes MinIO populados com binds vazios; paths devem existir e ser medidos. Compose declara MinIO/Redis/worker e inicia a API por padrão com `npm run start`, exigindo dependências, env e migrations preparados. A sequência de preparação abaixo mantém a API explicitamente ociosa e não inicia o worker; depois inicia HTTP em watch mode. Em ambiente já preparado, o Compose padrão inicia API e worker, sem instalar dependências ou aplicar migrations automaticamente. Ajuste operacional ainda sem execução/comprovação. Não executar a sequência contra dados de testes ou do usuário sem confirmar o destino.
 
 ```bash
 cd nestjs-project
 
 # Após preflight: infraestrutura + container API (sem iniciar HTTP ou worker)
-docker compose up -d db mailpit minio redis nestjs-api
+NESTJS_API_COMMAND='tail -f /dev/null' docker compose up -d db mailpit minio redis nestjs-api
 
 # Instala dependências (apenas na primeira vez)
 docker compose exec nestjs-api npm install

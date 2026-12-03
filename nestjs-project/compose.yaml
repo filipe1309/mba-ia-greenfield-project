@@ -5,6 +5,8 @@ services:
     build: 
       context: .
       dockerfile: Dockerfile.dev
+    # Override explicitly with 'tail -f /dev/null' for maintenance/test setup.
+    command: ${NESTJS_API_COMMAND:-npm run start}
     ports:
       - 3000:3000
     volumes:
