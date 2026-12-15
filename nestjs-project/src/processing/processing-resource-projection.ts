@@ -3,9 +3,20 @@ import type { ResourceTarget } from './resource-admission.types';
 const GiB = 1024n ** 3n;
 const MAX_LEDGER_BYTES = 9_223_372_036_854_775_807n;
 
-type Component = 'fixture' | 'input' | 'localOutput' | 'faststart' |
-  'localJpeg' | 'original' | 'multipart' | 'artifactMultipart' | 'remoteOutput' | 'remoteJpeg' |
-  'fixtureOverhead' | 'scratchOverhead' | 'storageOverhead';
+type Component =
+  | 'fixture'
+  | 'input'
+  | 'localOutput'
+  | 'faststart'
+  | 'localJpeg'
+  | 'original'
+  | 'multipart'
+  | 'artifactMultipart'
+  | 'remoteOutput'
+  | 'remoteJpeg'
+  | 'fixtureOverhead'
+  | 'scratchOverhead'
+  | 'storageOverhead';
 
 export interface ProcessingAllocationGeometry {
   readonly blockBytes: bigint;
@@ -59,7 +70,8 @@ export function projectProcessingResources(
   bytes(input.inputBytes, true);
   bytes(input.outputEnvelopeBytes, true);
   bytes(input.jpegCeilingBytes, true);
-  if (!input.allocation) throw new Error('Explicit allocation geometry required');
+  if (!input.allocation)
+    throw new Error('Explicit allocation geometry required');
   const { fixture, scratch, storage, multipartPartBytes } = input.allocation;
   bytes(multipartPartBytes, true);
   for (const geometry of [fixture, scratch, storage]) {
@@ -67,42 +79,82 @@ export function projectProcessingResources(
     bytes(geometry.blockBytes, true);
     bytes(geometry.metadataBytes, true);
   }
-  const I = input.inputBytes, O = input.outputEnvelopeBytes, J = input.jpegCeilingBytes;
-  const rounded = (size: bigint, block: bigint) => ((size + block - 1n) / block) * block;
-  const parts = (size: bigint) => (size / multipartPartBytes) * rounded(multipartPartBytes, storage.blockBytes) +
-    (size % multipartPartBytes === 0n ? 0n : rounded(size % multipartPartBytes, storage.blockBytes));
-  const localRounded = (sizes: readonly bigint[], geometry: ProcessingAllocationGeometry) =>
-    sizes.reduce((sum, size) => sum + rounded(size, geometry.blockBytes), geometry.metadataBytes);
-  const roles: { target: ResourceTarget; components: Partial<Record<Component, bigint>> }[] = [];
+  const I = input.inputBytes,
+    O = input.outputEnvelopeBytes,
+    J = input.jpegCeilingBytes;
+  const rounded = (size: bigint, block: bigint) =>
+    ((size + block - 1n) / block) * block;
+  const parts = (size: bigint) =>
+    (size / multipartPartBytes) *
+      rounded(multipartPartBytes, storage.blockBytes) +
+    (size % multipartPartBytes === 0n
+      ? 0n
+      : rounded(size % multipartPartBytes, storage.blockBytes));
+  const localRounded = (
+    sizes: readonly bigint[],
+    geometry: ProcessingAllocationGeometry,
+  ) =>
+    sizes.reduce(
+      (sum, size) => sum + rounded(size, geometry.blockBytes),
+      geometry.metadataBytes,
+    );
+  const roles: {
+    target: ResourceTarget;
+    components: Partial<Record<Component, bigint>>;
+  }[] = [];
   if (input.fixture !== null) {
-    roles.push({ target: input.fixture, components: { fixture: I,
-      fixtureOverhead: localRounded([I], fixture) - I } });
+    roles.push({
+      target: input.fixture,
+      components: {
+        fixture: I,
+        fixtureOverhead: localRounded([I], fixture) - I,
+      },
+    });
   }
-  roles.push({ target: input.scratch, components: {
-    input: input.inputBytes,
-    localOutput: input.outputEnvelopeBytes,
-    faststart: input.outputEnvelopeBytes,
-    localJpeg: 2n * J,
-    scratchOverhead: localRounded([I, O, O, J, J], scratch) - I - 2n * O - 2n * J,
-  } }, { target: input.storage, components: {
-    original: input.inputBytes,
-    multipart: input.inputBytes,
-    artifactMultipart: O + J,
-    remoteOutput: input.outputEnvelopeBytes,
-    remoteJpeg: J,
-    storageOverhead: localRounded([I, O, J], storage) + parts(I) + parts(O) + parts(J) -
-      2n * I - 2n * O - 2n * J,
-  } });
+  roles.push(
+    {
+      target: input.scratch,
+      components: {
+        input: input.inputBytes,
+        localOutput: input.outputEnvelopeBytes,
+        faststart: input.outputEnvelopeBytes,
+        localJpeg: 2n * J,
+        scratchOverhead:
+          localRounded([I, O, O, J, J], scratch) - I - 2n * O - 2n * J,
+      },
+    },
+    {
+      target: input.storage,
+      components: {
+        original: input.inputBytes,
+        multipart: input.inputBytes,
+        artifactMultipart: O + J,
+        remoteOutput: input.outputEnvelopeBytes,
+        remoteJpeg: J,
+        storageOverhead:
+          localRounded([I, O, J], storage) +
+          parts(I) +
+          parts(O) +
+          parts(J) -
+          2n * I -
+          2n * O -
+          2n * J,
+      },
+    },
+  );
 
   for (const { target } of roles) {
     validateTarget(target);
     for (const { target: peer } of roles) {
       const sameGroup = target.deviceGroup === peer.deviceGroup;
-      if (sameGroup !== (target.expectedDevice === peer.expectedDevice) ||
-        (sameGroup && (target.budget !== peer.budget ||
-          target.initialAvailableBytes !== peer.initialAvailableBytes ||
-          target.otherGrowthBytes !== peer.otherGrowthBytes)) ||
-        (target.name === peer.name && !sameGroup)) {
+      if (
+        sameGroup !== (target.expectedDevice === peer.expectedDevice) ||
+        (sameGroup &&
+          (target.budget !== peer.budget ||
+            target.initialAvailableBytes !== peer.initialAvailableBytes ||
+            target.otherGrowthBytes !== peer.otherGrowthBytes)) ||
+        (target.name === peer.name && !sameGroup)
+      ) {
         throw new Error('Contradictory physical-device budgets');
       }
     }
@@ -113,18 +165,24 @@ export function projectProcessingResources(
     const previous = groups.get(target.deviceGroup);
     const merged = { ...previous?.components, ...components };
     let projectedBytes = 0n;
-    for (const value of Object.values(merged)) { bytes(value); projectedBytes += value; }
+    for (const value of Object.values(merged)) {
+      bytes(value);
+      projectedBytes += value;
+    }
     bytes(projectedBytes, true);
-    groups.set(target.deviceGroup, Object.freeze({
-      deviceGroup: target.deviceGroup,
-      expectedDevice: target.expectedDevice,
-      budget: target.budget,
-      initialAvailableBytes: target.initialAvailableBytes,
-      otherGrowthBytes: target.otherGrowthBytes,
-      headroomBytes: headroom(target.budget, target.initialAvailableBytes),
-      projectedBytes,
-      components: Object.freeze(merged),
-    }));
+    groups.set(
+      target.deviceGroup,
+      Object.freeze({
+        deviceGroup: target.deviceGroup,
+        expectedDevice: target.expectedDevice,
+        budget: target.budget,
+        initialAvailableBytes: target.initialAvailableBytes,
+        otherGrowthBytes: target.otherGrowthBytes,
+        headroomBytes: headroom(target.budget, target.initialAvailableBytes),
+        projectedBytes,
+        components: Object.freeze(merged),
+      }),
+    );
   }
   return Object.freeze([...groups.values()]);
 }
@@ -145,34 +203,51 @@ export function processingReservationRequirement(
     readonly materializedBytes: bigint;
     readonly otherReservedGrowthBytes: bigint;
   },
-): { readonly remainingGrowthBytes: bigint; readonly requiredAvailableBytes: bigint } {
+): {
+  readonly remainingGrowthBytes: bigint;
+  readonly requiredAvailableBytes: bigint;
+} {
   bytes(projection.projectedBytes, true);
   bytes(projection.initialAvailableBytes, true);
   bytes(projection.otherGrowthBytes);
   bytes(evidence.materializedBytes);
   bytes(evidence.otherReservedGrowthBytes);
   const margin = headroom(projection.budget, projection.initialAvailableBytes);
-  if (margin !== projection.headroomBytes ||
-    evidence.materializedBytes > projection.projectedBytes) {
+  if (
+    margin !== projection.headroomBytes ||
+    evidence.materializedBytes > projection.projectedBytes
+  ) {
     throw new Error('Invalid processing projection evidence');
   }
-  const remainingGrowthBytes = projection.projectedBytes - evidence.materializedBytes;
-  const requiredAvailableBytes = remainingGrowthBytes + evidence.otherReservedGrowthBytes +
-    margin + projection.otherGrowthBytes;
+  const remainingGrowthBytes =
+    projection.projectedBytes - evidence.materializedBytes;
+  const requiredAvailableBytes =
+    remainingGrowthBytes +
+    evidence.otherReservedGrowthBytes +
+    margin +
+    projection.otherGrowthBytes;
   bytes(requiredAvailableBytes);
   return Object.freeze({ remainingGrowthBytes, requiredAvailableBytes });
 }
 
 function headroom(budget: 'host' | 'vm', initial: bigint): bigint {
-  if (budget !== 'host' && budget !== 'vm') throw new Error('Explicit capacity budget required');
+  if (budget !== 'host' && budget !== 'vm')
+    throw new Error('Explicit capacity budget required');
   const minimum = (budget === 'host' ? 5n : 1n) * GiB;
   const fraction = (initial + 9n) / 10n;
   return fraction > minimum ? fraction : minimum;
 }
 
 function validateTarget(target: ResourceTarget): void {
-  if (!target || !target.name || !target.path || !target.deviceGroup ||
-    !target.expectedDevice || !Number.isSafeInteger(target.expectedUid) || target.expectedUid <= 0) {
+  if (
+    !target ||
+    !target.name ||
+    !target.path ||
+    !target.deviceGroup ||
+    !target.expectedDevice ||
+    !Number.isSafeInteger(target.expectedUid) ||
+    target.expectedUid <= 0
+  ) {
     throw new Error('Explicit physical-device target required');
   }
   bytes(target.initialAvailableBytes, true);
@@ -181,7 +256,11 @@ function validateTarget(target: ResourceTarget): void {
 }
 
 function bytes(value: bigint, positive = false): void {
-  if (typeof value !== 'bigint' || value < (positive ? 1n : 0n) || value > MAX_LEDGER_BYTES) {
+  if (
+    typeof value !== 'bigint' ||
+    value < (positive ? 1n : 0n) ||
+    value > MAX_LEDGER_BYTES
+  ) {
     throw new Error('Unrepresentable resource projection');
   }
 }

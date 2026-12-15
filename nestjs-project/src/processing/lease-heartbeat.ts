@@ -8,29 +8,48 @@ export async function withLeaseHeartbeat<T>(
 ): Promise<T> {
   const controller = new AbortController();
   let done = false;
-  let failure: unknown;
+  let failure: Error | undefined;
   let wake: (() => void) | undefined;
   const renew = async (): Promise<void> => {
     while (!done) {
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, defaults.heartbeatSeconds * 1000);
-        wake = () => { clearTimeout(timer); resolve(); };
+        wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
       });
       if (done) break;
-      try { await heartbeat(); }
-      catch (error) { failure = error; controller.abort(); break; }
+      try {
+        await heartbeat();
+      } catch (error) {
+        failure =
+          error instanceof Error
+            ? error
+            : new Error('Lease renewal failed', { cause: error });
+        controller.abort();
+        break;
+      }
     }
   };
   const renewing = renew();
+  let outcome: { ok: true; result: T } | { ok: false; error: Error };
   try {
-    const result = await work(controller.signal);
-    if (failure) throw failure;
-    return result;
-  } finally {
-    done = true;
-    wake?.();
-    await renewing;
-    // A renewal concurrent with the completion must not be silently lost.
-    if (failure) throw failure;
+    outcome = { ok: true, result: await work(controller.signal) };
+  } catch (error) {
+    outcome = {
+      ok: false,
+      error:
+        error instanceof Error
+          ? error
+          : new Error('Lease work failed', { cause: error }),
+    };
   }
+  done = true;
+  wake?.();
+  await renewing;
+  // Renewal failure retains priority over work, including concurrent completion.
+  if (failure) throw failure;
+  if (!outcome.ok) throw outcome.error;
+  return outcome.result;
 }

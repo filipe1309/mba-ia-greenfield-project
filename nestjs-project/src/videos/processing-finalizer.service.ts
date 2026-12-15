@@ -4,8 +4,14 @@ import { DataSource } from 'typeorm';
 import { assertMediaQualification } from '../media/media-core';
 import { assertSameFileEvidence } from '../media/media-file-evidence';
 import { ProcessingFenceError } from '../processing/processing-job';
-import { assertCurrentSourceTransferReceipt, type SourceTransferPermit } from '../storage/worker-source-transfer';
-import { assertFinalizationArtifactReceipt, type ArtifactUploadPermit } from '../storage/worker-artifact-upload';
+import {
+  assertCurrentSourceTransferReceipt,
+  type SourceTransferPermit,
+} from '../storage/worker-source-transfer';
+import {
+  assertFinalizationArtifactReceipt,
+  type ArtifactUploadPermit,
+} from '../storage/worker-artifact-upload';
 import type { ExecutionClaim } from './processing-execution-store.service';
 import { snapshotExecution } from './processing-execution-identity';
 import { commitProcessingReady } from './processing-ready-commit';
@@ -43,29 +49,73 @@ export class ProcessingFinalizerService {
 
   async finalize(input: FinalizationInput): Promise<'committed' | 'replayed'> {
     // Capture every public reference synchronously; auth/snapshot before locks.
-    const { media, source, playback, thumbnail, sourcePermit, artifactPermit } = input;
+    const { media, source, playback, thumbnail, sourcePermit, artifactPermit } =
+      input;
     const claim = snapshotExecution(input.claim);
     const qualified = assertMediaQualification(media);
-    const original = await assertCurrentSourceTransferReceipt(source, sourcePermit, claim);
+    const original = await assertCurrentSourceTransferReceipt(
+      source,
+      sourcePermit,
+      claim,
+    );
     // Qualification must consume THIS issued source, not a same-path, copied,
     // same-byte or separately issued receipt. No new durable token is needed.
-    if (qualified.source !== original.receipt || original.receipt.identity.size !== original.receipt.bytes) throw new ProcessingFenceError();
-    assertSameFileEvidence(qualified.sourceEvidence, { identity: original.receipt.identity, sha256: original.receipt.sha256 });
-    const mp4 = await assertFinalizationArtifactReceipt(playback, artifactPermit, {
-      claim, path: qualified.playbackPath, bytes: qualified.playbackSize, sessionId: original.sessionId, role: 'playback',
-      evidence: qualified.playback,
+    if (
+      qualified.source !== original.receipt ||
+      original.receipt.identity.size !== original.receipt.bytes
+    )
+      throw new ProcessingFenceError();
+    assertSameFileEvidence(qualified.sourceEvidence, {
+      identity: original.receipt.identity,
+      sha256: original.receipt.sha256,
     });
-    const jpeg = await assertFinalizationArtifactReceipt(thumbnail, artifactPermit, {
-      claim, path: qualified.thumbnailPath, bytes: qualified.thumbnailSize, sessionId: original.sessionId, role: 'thumbnail',
-      evidence: qualified.thumbnail,
+    const mp4 = await assertFinalizationArtifactReceipt(
+      playback,
+      artifactPermit,
+      {
+        claim,
+        path: qualified.playbackPath,
+        bytes: qualified.playbackSize,
+        sessionId: original.sessionId,
+        role: 'playback',
+        evidence: qualified.playback,
+      },
+    );
+    const jpeg = await assertFinalizationArtifactReceipt(
+      thumbnail,
+      artifactPermit,
+      {
+        claim,
+        path: qualified.thumbnailPath,
+        bytes: qualified.thumbnailSize,
+        sessionId: original.sessionId,
+        role: 'thumbnail',
+        evidence: qualified.thumbnail,
+      },
+    );
+    if (
+      qualified.playbackPath !== join(original.cwd, 'playback.mp4') ||
+      ![
+        join(original.cwd, 'thumbnail.jpg'),
+        join(original.cwd, 'thumbnail-fallback.jpg'),
+      ].includes(qualified.thumbnailPath) ||
+      mp4.attemptId !== jpeg.attemptId ||
+      mp4.bucket !== jpeg.bucket ||
+      mp4.key === jpeg.key ||
+      !qualified.metadata.playback ||
+      !/^[a-f0-9]{64}$/.test(original.receipt.sha256)
+    )
+      throw new ProcessingFenceError();
+    const candidate: Candidate = Object.freeze({
+      claim,
+      playbackKey: mp4.key,
+      thumbnailKey: jpeg.key,
+      playbackBytes: mp4.bytes.toString(),
+      originalBytes: original.receipt.bytes.toString(),
+      sha256: original.receipt.sha256,
+      duration: qualified.metadata.playback.duration,
+      metadata: JSON.stringify(qualified.metadata),
     });
-    if (qualified.playbackPath !== join(original.cwd, 'playback.mp4') ||
-      ![join(original.cwd, 'thumbnail.jpg'), join(original.cwd, 'thumbnail-fallback.jpg')].includes(qualified.thumbnailPath) ||
-      mp4.attemptId !== jpeg.attemptId || mp4.bucket !== jpeg.bucket || mp4.key === jpeg.key ||
-      !qualified.metadata.playback || !/^[a-f0-9]{64}$/.test(original.receipt.sha256)) throw new ProcessingFenceError();
-    const candidate: Candidate = Object.freeze({ claim, playbackKey: mp4.key, thumbnailKey: jpeg.key,
-      playbackBytes: mp4.bytes.toString(), originalBytes: original.receipt.bytes.toString(), sha256: original.receipt.sha256,
-      duration: qualified.metadata.playback.duration, metadata: JSON.stringify(qualified.metadata) });
     return await commitProcessingReady(this.db, candidate);
   }
 }

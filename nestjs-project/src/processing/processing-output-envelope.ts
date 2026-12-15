@@ -5,7 +5,9 @@
  * an arbitrary planning number an approved conservative encode estimate. */
 export class ProcessingEnvelopeDecisionRequired extends Error {
   constructor() {
-    super('TD-12 encode envelope requires trusted probe metadata before full staging, or an explicitly approved input-only encode fallback');
+    super(
+      'TD-12 encode envelope requires trusted probe metadata before full staging, or an explicitly approved input-only encode fallback',
+    );
   }
 }
 
@@ -15,7 +17,8 @@ export interface ProcessingOutputEnvelope {
 
 export class Td12ProcessingEnvelope implements ProcessingOutputEnvelope {
   estimate(inputBytes: bigint): bigint {
-    if (typeof inputBytes !== 'bigint' || inputBytes <= 0n) throw new Error('Invalid original size');
+    if (typeof inputBytes !== 'bigint' || inputBytes <= 0n)
+      throw new Error('Invalid original size');
     throw new ProcessingEnvelopeDecisionRequired();
   }
 }

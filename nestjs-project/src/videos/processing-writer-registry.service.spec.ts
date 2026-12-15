@@ -10,24 +10,52 @@ describe('ProcessingWriterRegistryService boundaries', () => {
   let module: TestingModule;
   const db = { transaction: jest.fn() };
   beforeAll(async () => {
-    module = await Test.createTestingModule({ providers: [ProcessingWriterRegistryService,
-      { provide: DataSource, useValue: db }, { provide: FilesystemCapacityService, useValue: { inspect: jest.fn() } },
-      { provide: RESOURCE_TARGETS, useValue: [{ name: 'scratch', path: '/scratch', deviceGroup: 'scratch',
-        expectedDevice: '42', expectedUid: 1000, budget: 'host', initialAvailableBytes: 100000000000n, otherGrowthBytes: 1n }] }],
+    module = await Test.createTestingModule({
+      providers: [
+        ProcessingWriterRegistryService,
+        { provide: DataSource, useValue: db },
+        {
+          provide: FilesystemCapacityService,
+          useValue: { inspect: jest.fn() },
+        },
+        {
+          provide: RESOURCE_TARGETS,
+          useValue: [
+            {
+              name: 'scratch',
+              path: '/scratch',
+              deviceGroup: 'scratch',
+              expectedDevice: '42',
+              expectedUid: 1000,
+              budget: 'host',
+              initialAvailableBytes: 100000000000n,
+              otherGrowthBytes: 1n,
+            },
+          ],
+        },
+      ],
     }).compile();
   });
-  afterAll(async () => { await module?.close(); });
+  afterAll(async () => {
+    await module?.close();
+  });
 
   it('should reject malformed handles before any persistence call', async () => {
     const registry = module.get(ProcessingWriterRegistryService);
-    await expect(registry.inspect({ anchorId: 'foreign', binding: {} as never })).rejects.toThrow();
+    await expect(
+      registry.inspect({ anchorId: 'foreign', binding: {} as never }),
+    ).rejects.toThrow();
     expect(db.transaction).not.toHaveBeenCalled();
   });
 
   it('should provide no default runtime registration and refuse opt-in before generated migration verification', async () => {
-    const disabled = await Test.createTestingModule({ imports: [ProcessingWriterRegistryModule] }).compile();
+    const disabled = await Test.createTestingModule({
+      imports: [ProcessingWriterRegistryModule],
+    }).compile();
     expect(() => disabled.get(ProcessingWriterRegistryService)).toThrow();
-    expect(() => ProcessingWriterRegistryModule.register()).toThrow('CLI-generated processing binding migration is not qualified');
+    expect(() => ProcessingWriterRegistryModule.register()).toThrow(
+      'CLI-generated processing binding migration is not qualified',
+    );
     await disabled.close();
   });
 });

@@ -113,7 +113,9 @@ export class UploadCompletionStoreService {
       if (
         (row.status === 'completed' &&
           ['processing', 'ready', 'failed'].includes(row.video_status)) ||
-        (row.status === 'completing' && row.live && row.video_status === 'draft')
+        (row.status === 'completing' &&
+          row.live &&
+          row.video_status === 'draft')
       ) {
         return {
           token: null,
@@ -177,12 +179,17 @@ export class UploadCompletionStoreService {
          AND s.lease_token=$6 AND s.lease_until>clock_timestamp() AND s.status IN ('uploading','completing')
          AND EXISTS(SELECT 1 FROM videos v WHERE v.id=s.video_id AND v.generation=s.generation
            AND v.original_key=$4 AND v.original_size=s.expected_size AND v.status='draft')`,
-        [...this.binding(snapshot), token]);
+        [...this.binding(snapshot), token],
+      );
       if (count !== 1) throw new UploadStateConflictException();
     });
   }
 
-  async unfreezeNotSent(snapshot: UploadSnapshot, token: string, parts: readonly UploadManifestPart[]): Promise<void> {
+  async unfreezeNotSent(
+    snapshot: UploadSnapshot,
+    token: string,
+    parts: readonly UploadManifestPart[],
+  ): Promise<void> {
     // Caller holds explicit adapter evidence of no Complete send, not a
     // timeout/HEAD absence/lease-expiry inference. Keep lease until defer so
     // signing cannot interleave with an in-flight renewal of this attempt.
@@ -195,7 +202,8 @@ export class UploadCompletionStoreService {
          AND s.status='completing' AND s.manifest=$7::jsonb
          AND EXISTS(SELECT 1 FROM videos v WHERE v.id=s.video_id AND v.generation=s.generation
            AND v.original_key=$4 AND v.original_size=s.expected_size AND v.status='draft')`,
-        [...this.binding(snapshot), token, JSON.stringify(parts)]);
+        [...this.binding(snapshot), token, JSON.stringify(parts)],
+      );
       if (count !== 1) throw new UploadStateConflictException();
     });
   }
@@ -237,7 +245,12 @@ export class UploadCompletionStoreService {
       await manager.query(
         `INSERT INTO video_processing_outbox(id,video_id,generation,payload)
          VALUES($1,$2,$3,$4::jsonb)`,
-        [outboxId, snapshot.videoId, snapshot.generation, JSON.stringify(payload)],
+        [
+          outboxId,
+          snapshot.videoId,
+          snapshot.generation,
+          JSON.stringify(payload),
+        ],
       );
       return {
         videoId: snapshot.videoId,

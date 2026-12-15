@@ -69,9 +69,13 @@ export class UploadPartsInvalidException extends DomainException {
 // wrap SDK send failures: those may have reached remote storage.
 export class CompletionNotSentException extends DomainException {
   constructor(readonly manifestConflict: boolean) {
-    super(manifestConflict ? 'UPLOAD_PARTS_INVALID' : 'STORAGE_UNAVAILABLE',
+    super(
+      manifestConflict ? 'UPLOAD_PARTS_INVALID' : 'STORAGE_UNAVAILABLE',
       manifestConflict ? 409 : 503,
-      manifestConflict ? 'Multipart geometry or manifest is invalid' : 'Storage operation is temporarily unavailable');
+      manifestConflict
+        ? 'Multipart geometry or manifest is invalid'
+        : 'Storage operation is temporarily unavailable',
+    );
   }
 }
 
@@ -270,7 +274,9 @@ export class StorageService implements OnModuleDestroy {
       }));
       if (
         frozen.length !== count ||
-        frozen.some((part, index) => part.partNumber !== index + 1 || !part.etag)
+        frozen.some(
+          (part, index) => part.partNumber !== index + 1 || !part.etag,
+        )
       )
         throw new UploadPartsInvalidException();
       const stored = await this.listParts(key, uploadId);
@@ -290,7 +296,9 @@ export class StorageService implements OnModuleDestroy {
       }
       leaseSignal?.throwIfAborted();
     } catch (error) {
-      throw new CompletionNotSentException(error instanceof UploadPartsInvalidException);
+      throw new CompletionNotSentException(
+        error instanceof UploadPartsInvalidException,
+      );
     }
     try {
       const result = await this.internal.send(
@@ -305,9 +313,11 @@ export class StorageService implements OnModuleDestroy {
             })),
           },
         }),
-        { abortSignal: leaseSignal
-          ? AbortSignal.any([leaseSignal, AbortSignal.timeout(10000)])
-          : AbortSignal.timeout(10000) },
+        {
+          abortSignal: leaseSignal
+            ? AbortSignal.any([leaseSignal, AbortSignal.timeout(10000)])
+            : AbortSignal.timeout(10000),
+        },
       );
       // SDK deserializer rejects embedded HTTP200 errors. Missing ACK identity
       // also remains ambiguous; never turn a timeout/NoSuchUpload into success.
@@ -385,8 +395,13 @@ export class StorageService implements OnModuleDestroy {
         new GetObjectCommand({
           Bucket: this.config.bucket,
           Key: key,
-          ResponseContentDisposition: this.readDisposition(disposition, options.filename),
-          ...(options.contentType && { ResponseContentType: options.contentType }),
+          ResponseContentDisposition: this.readDisposition(
+            disposition,
+            options.filename,
+          ),
+          ...(options.contentType && {
+            ResponseContentType: options.contentType,
+          }),
         }),
         { expiresIn: PHASE03_DEFAULTS.resolverTtlSeconds },
       );
@@ -397,7 +412,9 @@ export class StorageService implements OnModuleDestroy {
 
   async signHead(
     key: string,
-    options: ReadResponseOptions & { disposition?: 'inline' | 'attachment' } = {},
+    options: ReadResponseOptions & {
+      disposition?: 'inline' | 'attachment';
+    } = {},
   ): Promise<string> {
     try {
       return await this.presign(
@@ -406,9 +423,14 @@ export class StorageService implements OnModuleDestroy {
           Bucket: this.config.bucket,
           Key: key,
           ...(options.disposition && {
-            ResponseContentDisposition: this.readDisposition(options.disposition, options.filename),
+            ResponseContentDisposition: this.readDisposition(
+              options.disposition,
+              options.filename,
+            ),
           }),
-          ...(options.contentType && { ResponseContentType: options.contentType }),
+          ...(options.contentType && {
+            ResponseContentType: options.contentType,
+          }),
         }),
         { expiresIn: PHASE03_DEFAULTS.resolverTtlSeconds },
       );
@@ -422,16 +444,25 @@ export class StorageService implements OnModuleDestroy {
     this.publicClient.destroy();
   }
 
-  private readDisposition(disposition: 'inline' | 'attachment', filename?: string): string {
+  private readDisposition(
+    disposition: 'inline' | 'attachment',
+    filename?: string,
+  ): string {
     if (filename === undefined) return disposition;
     // Defense at the signing boundary: Unicode is carried only by RFC5987,
     // with an ASCII quoted fallback. Never accept path/header/control syntax.
-    const safe = Array.from(filename.normalize('NFC'))
-      .map((character) => /[\p{Cc}\p{Cf}\p{Cs}/\\"]/u.test(character) ? '_' : character)
-      .slice(0, 200).join('') || 'video';
+    const safe =
+      Array.from(filename.normalize('NFC'))
+        .map((character) =>
+          /[\p{Cc}\p{Cf}\p{Cs}/\\"]/u.test(character) ? '_' : character,
+        )
+        .slice(0, 200)
+        .join('') || 'video';
     const fallback = safe.replace(/[^\u0020-\u007e]/g, '_');
-    const encoded = encodeURIComponent(safe).replace(/['()*]/g,
-      (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+    const encoded = encodeURIComponent(safe).replace(
+      /['()*]/g,
+      (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
     return `${disposition}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
   }
 

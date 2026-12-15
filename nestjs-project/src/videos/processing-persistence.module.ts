@@ -6,7 +6,15 @@ import { ProcessingFinalizerService } from './processing-finalizer.service';
 
 @Module({
   imports: [VideosPersistenceModule],
-  providers: [ProcessingOutboxStoreService, ProcessingExecutionStoreService, ProcessingFinalizerService],
-  exports: [ProcessingOutboxStoreService, ProcessingExecutionStoreService, ProcessingFinalizerService],
+  providers: [
+    ProcessingOutboxStoreService,
+    ProcessingExecutionStoreService,
+    ProcessingFinalizerService,
+  ],
+  exports: [
+    ProcessingOutboxStoreService,
+    ProcessingExecutionStoreService,
+    ProcessingFinalizerService,
+  ],
 })
 export class ProcessingPersistenceModule {}

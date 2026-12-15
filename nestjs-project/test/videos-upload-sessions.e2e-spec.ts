@@ -41,8 +41,9 @@ process.env.VIDEO_STORAGE_OTHER_GROWTH_BYTES = '4294967296';
 
 // AppModule reads the opt-in environment at module evaluation time, before the
 // timed bootstrap hook; a hoisted static import would silently disable routes.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { AppModule } = require('../src/app.module') as typeof import('../src/app.module');
+
+const { AppModule } =
+  jest.requireActual<typeof import('../src/app.module')>('../src/app.module');
 
 describe('SI-03.13 upload control (AppModule + PostgreSQL + MinIO)', () => {
   let app: INestApplication<App>;
@@ -263,22 +264,42 @@ describe('SI-03.13 upload control (AppModule + PostgreSQL + MinIO)', () => {
   it('validates completion bodies before freezing an intent', async () => {
     const row = await create();
     for (const body of [
-      {}, { parts: [] },
+      {},
+      { parts: [] },
       { parts: [{ partNumber: 1, etag: 'x'.repeat(257) }] },
-      { parts: [{ partNumber: 1, etag: 'x' }, { partNumber: 1, etag: 'x' }] },
+      {
+        parts: [
+          { partNumber: 1, etag: 'x' },
+          { partNumber: 1, etag: 'x' },
+        ],
+      },
       { parts: [{ partNumber: 1, etag: 'x', bytes: 'forbidden' }] },
-    ]) await request(app.getHttpServer()).post(`${base(row)}/completion`)
-      .set(auth()).send(body).expect(400);
-    expect(await db.query('SELECT id FROM video_processing_outbox')).toEqual([]);
+    ])
+      await request(app.getHttpServer())
+        .post(`${base(row)}/completion`)
+        .set(auth())
+        .send(body)
+        .expect(400);
+    expect(await db.query('SELECT id FROM video_processing_outbox')).toEqual(
+      [],
+    );
   });
   it('hides completion ownership and rejects missing real parts without enqueuing', async () => {
     const row = await create();
     const body = { parts: [{ partNumber: 1, etag: '"not-uploaded"' }] };
-    await request(app.getHttpServer()).post(`${base(row)}/completion`)
-      .set('Authorization', `Bearer ${otherToken}`).send(body).expect(404);
-    await request(app.getHttpServer()).post(`${base(row)}/completion`)
-      .set(auth()).send(body).expect(409);
-    expect(await db.query('SELECT id FROM video_processing_outbox')).toEqual([]);
+    await request(app.getHttpServer())
+      .post(`${base(row)}/completion`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send(body)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`${base(row)}/completion`)
+      .set(auth())
+      .send(body)
+      .expect(409);
+    expect(await db.query('SELECT id FROM video_processing_outbox')).toEqual(
+      [],
+    );
   });
   it('preserves201 IDs on initial storage failure and resumes the same draft via signing', async () => {
     storage = app.get(StorageService, { strict: false });

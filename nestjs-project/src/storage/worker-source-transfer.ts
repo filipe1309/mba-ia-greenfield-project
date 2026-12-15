@@ -5,9 +5,15 @@ import { isAbsolute, join, normalize } from 'node:path';
 import { Readable } from 'node:stream';
 import { GetObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { scheduleMediaDeadline } from '../media/media-deadline';
-import { fileIdentity, type MediaFileIdentity } from '../media/media-file-evidence';
+import {
+  fileIdentity,
+  type MediaFileIdentity,
+} from '../media/media-file-evidence';
 import type { ExecutionClaim } from '../videos/processing-execution-store.service';
-import { sameExecution, snapshotExecution } from '../videos/processing-execution-identity';
+import {
+  sameExecution,
+  snapshotExecution,
+} from '../videos/processing-execution-identity';
 
 export interface SourceTransferRequest {
   /** Optional for legacy transfers; required to use the result in finalization. */
@@ -46,7 +52,9 @@ export interface SourceWriterRegistration {
  * BEFORE returning. No production issuer is supplied in this increment.
  * An upload reservation, projection number or HTTP input is NOT this permit. */
 export interface SourceTransferPermit {
-  register(request: Readonly<SourceTransferRequest>): Promise<SourceWriterRegistration>;
+  register(
+    request: Readonly<SourceTransferRequest>,
+  ): Promise<SourceWriterRegistration>;
 }
 
 export class SourceTransferError extends Error {
@@ -64,26 +72,48 @@ export interface SourceTransferReceipt {
   readonly identity: MediaFileIdentity;
 }
 
-const sourceReceipts = new WeakMap<object, {
-  permit: SourceTransferPermit; registration: SourceWriterRegistration; request: Readonly<SourceTransferRequest>;
-}>();
+const sourceReceipts = new WeakMap<
+  object,
+  {
+    permit: SourceTransferPermit;
+    registration: SourceWriterRegistration;
+    request: Readonly<SourceTransferRequest>;
+  }
+>();
 
-export async function assertCurrentSourceTransferReceipt(input: unknown, permit: SourceTransferPermit,
-  claim: ExecutionClaim): Promise<{ receipt: SourceTransferReceipt; cwd: string; sessionId: string }> {
+export async function assertCurrentSourceTransferReceipt(
+  input: unknown,
+  permit: SourceTransferPermit,
+  claim: ExecutionClaim,
+): Promise<{ receipt: SourceTransferReceipt; cwd: string; sessionId: string }> {
   try {
     if (!input || typeof input !== 'object') throw new SourceTransferError();
     const issued = sourceReceipts.get(input);
-    if (!issued || issued.permit !== permit || !issued.request.execution ||
-      !sameExecution(issued.request.execution, claim)) throw new SourceTransferError();
+    if (
+      !issued ||
+      issued.permit !== permit ||
+      !issued.request.execution ||
+      !sameExecution(issued.request.execution, claim)
+    )
+      throw new SourceTransferError();
     const active = () => {
-      if (issued.request.signal.aborted || Date.now() >= issued.request.deadline) throw new SourceTransferError();
+      if (
+        issued.request.signal.aborted ||
+        Date.now() >= issued.request.deadline
+      )
+        throw new SourceTransferError();
     };
     active();
     await issued.registration.check(issued.request.signal);
     active();
-    return Object.freeze({ receipt: input as SourceTransferReceipt, cwd: issued.request.cwd,
-      sessionId: issued.request.metadata['session-id'] });
-  } catch { throw new SourceTransferError(); }
+    return Object.freeze({
+      receipt: input as SourceTransferReceipt,
+      cwd: issued.request.cwd,
+      sessionId: issued.request.metadata['session-id'],
+    });
+  } catch {
+    throw new SourceTransferError();
+  }
 }
 
 /** Worker-only primitive, deliberately NOT registered in StorageModule/API or
@@ -135,11 +165,19 @@ export class WorkerSourceTransfer {
       source?.destroy();
     };
     const check = async (): Promise<void> => {
-      if (controller.signal.aborted || request.signal.aborted || Date.now() >= request.deadline) {
+      if (
+        controller.signal.aborted ||
+        request.signal.aborted ||
+        Date.now() >= request.deadline
+      ) {
         throw new SourceTransferError();
       }
       await registration.check(controller.signal);
-      if (controller.signal.aborted || request.signal.aborted || Date.now() >= request.deadline) {
+      if (
+        controller.signal.aborted ||
+        request.signal.aborted ||
+        Date.now() >= request.deadline
+      ) {
         throw new SourceTransferError();
       }
     };
@@ -150,7 +188,9 @@ export class WorkerSourceTransfer {
         fail();
       }
       if (!stopping && !failed) {
-        poll = setTimeout(() => { monitoring = monitor(); }, 1_000);
+        poll = setTimeout(() => {
+          monitoring = monitor();
+        }, 1_000);
       }
     };
     request.signal.addEventListener('abort', fail, { once: true });
@@ -162,37 +202,68 @@ export class WorkerSourceTransfer {
       await check();
       const resolved = await realpath(request.cwd);
       await check();
-      if (!directory.isDirectory() || directory.isSymbolicLink() ||
-        directory.uid !== process.getuid?.() || (directory.mode & 0o077) !== 0 ||
-        resolved !== request.cwd) throw new SourceTransferError();
-      handle = await open(path,
-        constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+      if (
+        !directory.isDirectory() ||
+        directory.isSymbolicLink() ||
+        directory.uid !== process.getuid?.() ||
+        (directory.mode & 0o077) !== 0 ||
+        resolved !== request.cwd
+      )
+        throw new SourceTransferError();
+      handle = await open(
+        path,
+        constants.O_CREAT |
+          constants.O_EXCL |
+          constants.O_WRONLY |
+          constants.O_NOFOLLOW,
+        0o600,
+      );
       localClosed = false;
       await check();
       const info = await handle.stat();
       await check();
-      if (!info.isFile() || info.nlink !== 1 || info.size !== 0 ||
-        info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0) throw new SourceTransferError();
+      if (
+        !info.isFile() ||
+        info.nlink !== 1 ||
+        info.size !== 0 ||
+        info.uid !== process.getuid?.() ||
+        (info.mode & 0o077) !== 0
+      )
+        throw new SourceTransferError();
 
       // Start monitoring before acquiring a response. Abort cannot prove SDK
       // settlement; a late response is still owned, destroyed and joined below.
-      poll = setTimeout(() => { monitoring = monitor(); }, 1_000);
+      poll = setTimeout(() => {
+        monitoring = monitor();
+      }, 1_000);
       sourceClosed = false;
-      const response = await this.client.send(new GetObjectCommand({
-        Bucket: this.bucket, Key: request.key, IfMatch: request.etag,
-      }), { abortSignal: controller.signal });
+      const response = await this.client.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: request.key,
+          IfMatch: request.etag,
+        }),
+        { abortSignal: controller.signal },
+      );
       if (!(response.Body instanceof Readable)) throw new SourceTransferError();
       source = response.Body;
       source.on('error', fail);
-      sourceClosure = source.closed ? Promise.resolve() : new Promise<void>((resolve) => {
-        source!.once('close', resolve);
-      });
+      sourceClosure = source.closed
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            source!.once('close', resolve);
+          });
       await check();
-      if (response.$metadata.httpStatusCode !== 200 ||
+      if (
+        response.$metadata.httpStatusCode !== 200 ||
         !Number.isSafeInteger(response.ContentLength) ||
         BigInt(response.ContentLength!) !== request.expectedBytes ||
-        response.ETag !== request.etag || response.ContentRange !== undefined ||
-        Object.entries(request.metadata).some(([key, value]) => response.Metadata?.[key] !== value)) {
+        response.ETag !== request.etag ||
+        response.ContentRange !== undefined ||
+        Object.entries(request.metadata).some(
+          ([key, value]) => response.Metadata?.[key] !== value,
+        )
+      ) {
         throw new SourceTransferError();
       }
 
@@ -200,17 +271,33 @@ export class WorkerSourceTransfer {
         await check();
         // Node SDK response must remain a byte stream, never setEncoding/text
         // or objectMode. Refuse an over-limit chunk rather than write a prefix.
-        if (!Buffer.isBuffer(chunk) || BigInt(chunk.length) > request.expectedBytes - writtenBytes ||
-          BigInt(chunk.length) > request.reservedBytes - writtenBytes) throw new SourceTransferError();
+        if (
+          !Buffer.isBuffer(chunk) ||
+          BigInt(chunk.length) > request.expectedBytes - writtenBytes ||
+          BigInt(chunk.length) > request.reservedBytes - writtenBytes
+        )
+          throw new SourceTransferError();
         let offset = 0;
         while (offset < chunk.length) {
           await check();
           const length = chunk.length - offset;
-          if (BigInt(length) > request.reservedBytes - writtenBytes ||
-            BigInt(length) > request.expectedBytes - writtenBytes) throw new SourceTransferError();
-          const result = await handle.write(chunk, offset, length, Number(writtenBytes));
-          if (!Number.isSafeInteger(result.bytesWritten) || result.bytesWritten <= 0 ||
-            result.bytesWritten > length) throw new SourceTransferError();
+          if (
+            BigInt(length) > request.reservedBytes - writtenBytes ||
+            BigInt(length) > request.expectedBytes - writtenBytes
+          )
+            throw new SourceTransferError();
+          const result = await handle.write(
+            chunk,
+            offset,
+            length,
+            Number(writtenBytes),
+          );
+          if (
+            !Number.isSafeInteger(result.bytesWritten) ||
+            result.bytesWritten <= 0 ||
+            result.bytesWritten > length
+          )
+            throw new SourceTransferError();
           hash.update(chunk.subarray(offset, offset + result.bytesWritten));
           sha256.update(chunk.subarray(offset, offset + result.bytesWritten));
           offset += result.bytesWritten;
@@ -219,7 +306,8 @@ export class WorkerSourceTransfer {
         }
       }
       await check();
-      if (writtenBytes !== request.expectedBytes) throw new SourceTransferError();
+      if (writtenBytes !== request.expectedBytes)
+        throw new SourceTransferError();
       complete = true;
     } catch {
       fail();
@@ -235,9 +323,11 @@ export class WorkerSourceTransfer {
             await check();
             identity = fileIdentity(await handle.stat({ bigint: true }));
             await check();
-            if (identity.size !== writtenBytes) throw new SourceTransferError();
+            if (identity.size !== writtenBytes) failed = true;
           }
-        } catch { failed = true; }
+        } catch {
+          failed = true;
+        }
         try {
           await handle.close();
           localClosed = true;
@@ -261,10 +351,14 @@ export class WorkerSourceTransfer {
       failed = true;
     }
     try {
-      await registration.record(Object.freeze({
-        writtenBytes, localClosed, sourceClosed,
-        complete: complete && !failed && localClosed && sourceClosed,
-      }));
+      await registration.record(
+        Object.freeze({
+          writtenBytes,
+          localClosed,
+          sourceClosed,
+          complete: complete && !failed && localClosed && sourceClosed,
+        }),
+      );
     } catch {
       throw new SourceTransferError();
     }
@@ -275,34 +369,87 @@ export class WorkerSourceTransfer {
     } catch {
       throw new SourceTransferError();
     }
-    if (failed || !complete || !identity || !localClosed || !sourceClosed || request.signal.aborted ||
-      Date.now() >= request.deadline) throw new SourceTransferError();
+    if (
+      failed ||
+      !complete ||
+      !identity ||
+      !localClosed ||
+      !sourceClosed ||
+      request.signal.aborted ||
+      Date.now() >= request.deadline
+    )
+      throw new SourceTransferError();
     // Both incremental digests cover precisely the successful short writes;
     // opaque ETag is never interpreted as a digest. Not media/ready evidence.
-    const receipt = Object.freeze({ path, bytes: writtenBytes, identity, md5: hash.digest('base64'), sha256: sha256.digest('hex') });
+    const receipt = Object.freeze({
+      path,
+      bytes: writtenBytes,
+      identity,
+      md5: hash.digest('base64'),
+      sha256: sha256.digest('hex'),
+    });
     sourceReceipts.set(receipt, { permit, registration, request });
     return receipt;
   }
 
-  private snapshot(input: SourceTransferRequest): Readonly<SourceTransferRequest> {
-    if (!input || !this.bucket || !isAbsolute(input.cwd) || input.cwd === '/' ||
-      normalize(input.cwd) !== input.cwd || !/^\/[A-Za-z0-9_./-]+$/.test(input.cwd) ||
-      input.cwd.split('/').includes('..') || !input.key || input.key.startsWith('/') ||
-      input.key.includes('://') || input.key.split('/').some((part) => !part || part === '..' || part === '.') ||
-      Buffer.byteLength(input.key) > 1024 || /[\x00-\x1f\x7f\\]/.test(input.key) ||
-      !input.etag || Buffer.byteLength(input.etag) > 256 || /[\r\n\x00]/.test(input.etag) ||
-      typeof input.expectedBytes !== 'bigint' || typeof input.reservedBytes !== 'bigint' ||
-      input.expectedBytes <= 0n || input.reservedBytes < input.expectedBytes ||
+  private snapshot(
+    input: SourceTransferRequest,
+  ): Readonly<SourceTransferRequest> {
+    if (
+      !input ||
+      !this.bucket ||
+      !isAbsolute(input.cwd) ||
+      input.cwd === '/' ||
+      normalize(input.cwd) !== input.cwd ||
+      !/^\/[A-Za-z0-9_./-]+$/.test(input.cwd) ||
+      input.cwd.split('/').includes('..') ||
+      !input.key ||
+      input.key.startsWith('/') ||
+      input.key.includes('://') ||
+      input.key
+        .split('/')
+        .some((part) => !part || part === '..' || part === '.') ||
+      Buffer.byteLength(input.key) > 1024 ||
+      [...input.key].some((character) => {
+        const code = character.charCodeAt(0);
+        return code < 32 || code === 127 || code === 92;
+      }) ||
+      !input.etag ||
+      Buffer.byteLength(input.etag) > 256 ||
+      [...input.etag].some((character) =>
+        [0, 10, 13].includes(character.charCodeAt(0)),
+      ) ||
+      typeof input.expectedBytes !== 'bigint' ||
+      typeof input.reservedBytes !== 'bigint' ||
+      input.expectedBytes <= 0n ||
+      input.reservedBytes < input.expectedBytes ||
       input.reservedBytes > BigInt(Number.MAX_SAFE_INTEGER) ||
-      !Number.isSafeInteger(input.deadline) || input.deadline <= Date.now() ||
-      !input.signal || input.signal.aborted || !input.metadata ||
-      ['video-id', 'session-id', 'generation', 'declared-size'].some((key) =>
-        typeof input.metadata[key] !== 'string' || !input.metadata[key]) ||
-      input.metadata['declared-size'] !== input.expectedBytes.toString()) throw new SourceTransferError();
-    const execution = input.execution ? snapshotExecution(input.execution) : undefined;
-    if (execution && (execution.payload.originalKey !== input.key ||
-      execution.payload.videoId !== input.metadata['video-id'] ||
-      String(execution.payload.generation) !== input.metadata.generation)) throw new SourceTransferError();
-    return Object.freeze({ ...input, execution, metadata: Object.freeze({ ...input.metadata }) });
+      !Number.isSafeInteger(input.deadline) ||
+      input.deadline <= Date.now() ||
+      !input.signal ||
+      input.signal.aborted ||
+      !input.metadata ||
+      ['video-id', 'session-id', 'generation', 'declared-size'].some(
+        (key) =>
+          typeof input.metadata[key] !== 'string' || !input.metadata[key],
+      ) ||
+      input.metadata['declared-size'] !== input.expectedBytes.toString()
+    )
+      throw new SourceTransferError();
+    const execution = input.execution
+      ? snapshotExecution(input.execution)
+      : undefined;
+    if (
+      execution &&
+      (execution.payload.originalKey !== input.key ||
+        execution.payload.videoId !== input.metadata['video-id'] ||
+        String(execution.payload.generation) !== input.metadata.generation)
+    )
+      throw new SourceTransferError();
+    return Object.freeze({
+      ...input,
+      execution,
+      metadata: Object.freeze({ ...input.metadata }),
+    });
   }
 }
