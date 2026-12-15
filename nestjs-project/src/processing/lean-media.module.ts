@@ -12,10 +12,15 @@ import { MEDIA_PROCESSOR } from './processing-media';
 
 @Module({
   imports: [ConfigModule.forFeature(storageConfig), StorageModule],
-  providers: [LeanMediaIo, LeanMediaTools, LeanMediaProcessor, LeanProcessingFinalizerService,
+  providers: [
+    LeanMediaIo,
+    LeanMediaTools,
+    LeanMediaProcessor,
+    LeanProcessingFinalizerService,
     { provide: LocalMediaFiles, useFactory: () => new LocalMediaFiles() },
     { provide: MediaProcess, useFactory: () => new MediaProcess() },
-    { provide: MEDIA_PROCESSOR, useExisting: LeanMediaProcessor }],
+    { provide: MEDIA_PROCESSOR, useExisting: LeanMediaProcessor },
+  ],
   exports: [MEDIA_PROCESSOR],
 })
 export class LeanMediaModule {}

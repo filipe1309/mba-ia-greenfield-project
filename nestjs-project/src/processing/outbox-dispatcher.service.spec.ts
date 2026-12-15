@@ -8,9 +8,20 @@ import { ProcessingTransportError } from './processing-job';
 describe('OutboxDispatcherService (offline authored)', () => {
   let module: TestingModule;
   let service: OutboxDispatcherService;
-  const payload = { version: 1 as const, videoId: randomUUID(), outboxId: randomUUID(), generation: 1, originalKey: 'original/object' };
+  const payload = {
+    version: 1 as const,
+    videoId: randomUUID(),
+    outboxId: randomUUID(),
+    generation: 1,
+    originalKey: 'original/object',
+  };
   const claim = { payload, token: randomUUID() };
-  const store = { claim: jest.fn(), heartbeat: jest.fn(), dispatched: jest.fn(), defer: jest.fn() };
+  const store = {
+    claim: jest.fn(),
+    heartbeat: jest.fn(),
+    dispatched: jest.fn(),
+    defer: jest.fn(),
+  };
   const queue = { ensure: jest.fn() };
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -19,24 +30,33 @@ describe('OutboxDispatcherService (offline authored)', () => {
     store.dispatched.mockResolvedValue(undefined);
     store.defer.mockResolvedValue(undefined);
     queue.ensure.mockResolvedValue(undefined);
-    module = await Test.createTestingModule({ providers: [OutboxDispatcherService,
-      { provide: ProcessingOutboxStoreService, useValue: store },
-      { provide: ProcessingQueueService, useValue: queue }],
+    module = await Test.createTestingModule({
+      providers: [
+        OutboxDispatcherService,
+        { provide: ProcessingOutboxStoreService, useValue: store },
+        { provide: ProcessingQueueService, useValue: queue },
+      ],
     }).compile();
     service = module.get(OutboxDispatcherService);
   });
-  afterEach(async () => { await module.close(); });
+  afterEach(async () => {
+    await module.close();
+  });
   it('should publish outside a claim transaction and mark only after broker confirmation', async () => {
     store.claim.mockResolvedValueOnce(claim);
     await service.cycle();
     expect(queue.ensure).toHaveBeenCalledWith(payload);
     expect(store.dispatched).toHaveBeenCalledWith(claim);
-    expect(queue.ensure.mock.invocationCallOrder[0]).toBeLessThan(store.dispatched.mock.invocationCallOrder[0]);
+    expect(queue.ensure.mock.invocationCallOrder[0]).toBeLessThan(
+      store.dispatched.mock.invocationCallOrder[0],
+    );
   });
   it('should retain and defer an intent on broker outage, then propagate a sanitized error', async () => {
     store.claim.mockResolvedValueOnce(claim);
     queue.ensure.mockRejectedValueOnce(new ProcessingTransportError());
-    await expect(service.cycle()).rejects.toThrow('Processing transport unavailable');
+    await expect(service.cycle()).rejects.toThrow(
+      'Processing transport unavailable',
+    );
     expect(store.defer).toHaveBeenCalledWith(claim);
     expect(store.dispatched).not.toHaveBeenCalled();
   });
@@ -51,11 +71,17 @@ describe('OutboxDispatcherService (offline authored)', () => {
     await service.cycle();
     expect(store.claim).toHaveBeenCalledTimes(10);
     let release!: () => void;
-    queue.ensure.mockImplementationOnce(async () => { await new Promise<void>((resolve) => { release = resolve; }); });
+    queue.ensure.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
     const active = service.cycle();
     // Let the first asynchronous claim reach the queue collaborator.
     await Promise.resolve();
-    await expect(service.cycle()).rejects.toThrow('Dispatcher cycle already running');
+    await expect(service.cycle()).rejects.toThrow(
+      'Dispatcher cycle already running',
+    );
     release();
     await active;
   });

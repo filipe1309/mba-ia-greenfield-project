@@ -2,6 +2,82 @@
 
 **Status:** concluído por declaração do responsável; sem resultados de execução arquivados.
 
+## Revalidação após review — tipagem e worker — 2026-12-14
+
+**Resultado deste reparo:** typecheck, testes completos, lint, build Nest, imagem runtime e processamento real do worker aprovados no cenário autorizado. A API foi executada com `npm run start:prod`, após autorização explícita: seu startup padrão `npm run start` falhou por limite de heap durante a compilação no container de 512 MiB. O startup padrão da API permanece uma tarefa separada; este registro não certifica esse comando, a fase inteira, browser, 10GB ou crash recovery.
+
+**Revisão executada:** branch `feature/video-worker-typing`, checkout compartilhado sem worktree, HEAD `df8f9f96e4a8c1df61d5d57d99650eaaef2e2202`, com alterações não commitadas. SHA-256 do patch `git diff -- nestjs-project`: `284e2006f77f74833fb5a4b507877960a759c69d59ffcce71bd3cf9ea6bbc4d5`, idêntico antes/depois do full final e da checagem de lint sem mutação. Os resultados pertencem a HEAD + esse patch, não a um novo commit. Durante essa revalidação, não houve commit, push, PR ou reenvio.
+
+**Isolamento:** projeto Compose exclusivo `streamtube-worker-review-20261214`, banco `streamtube_test_phase03_preflight_20261129` e bucket `streamtube-test`. O usuário autorizou previamente os diretórios descartáveis `$HOME/streamtube-worker-review-20261214/minio`, `/scratch` e `/fixtures` sob essa mesma raiz. Binds existentes e 430 volumes Docker foram inventariados somente em leitura, incluindo volumes sem rótulos; não foram reutilizados, migrados ou excluídos dados anteriores. `.env` de teste ignorado pelo Git. API ociosa e worker parado durante os executores; Node/npm/Jest/tsc somente em containers, testes e migrations serializados.
+
+**Ambiente medido:** Linux ARM64 nos containers, Node 25.6.0, npm 11.8.0, TypeScript 5.9.3, Nest 11.1.16, TypeORM 0.3.28, Jest 30.3.0, ts-jest 29.4.6, AWS S3 SDK 3.1180.0, BullMQ 6.7.10, ioredis 5.11.1 e Redis 7.4.12. Worker/executor com UID 1000, 2 CPU e 2 GiB; worker com 128 PIDs. FFmpeg/ffprobe `5.1.9-0+deb12u1`, prlimit/util-linux 2.38.1. Hosts internos `db`, `redis`, `minio`. Context7 não tinha todas as versões exatas consultadas; discrepâncias foram registradas e as APIs relevantes conferidas no código instalado, sem atualizar dependências.
+
+### Correções e falhas preservadas
+
+O baseline reproduziu 19 diagnósticos TypeScript e os três bloqueios de build previstos em `docs/plano-correcao-tipagem-video-worker.md` (plano local, não incluído nestes commits). Lookup do runtime passou a ser explicitamente tipado, preservando a referência opcional usada por sinais; regressões exercitam sinais durante startup/runtime em contexto Nest real. Doubles de mídia/storage e spies das transações mantêm contratos, overloads e transações PostgreSQL reais, inclusive a compilação do protótipo.
+
+Foram corrigidas falhas observadas dos testes: fechamento de contexto Nest após initializationPromise rejeitada, EOF do FakeResponse sem relaxar `close`, respostas one-shot que vazavam entre testes e fechamento de permit com ownership incerta. A ampliação de conformidade de lint foi autorizada: 2.894 erros iniciais, dos quais 2.535 de formatação, exigiram um lote mecânico e correções tipadas/controle de cleanup. O diff backend final contém 99 arquivos, em grande parte por formatação; não houve waiver, exclusão de suítes, alteração de strictness, dependências, schema/migrations, limites ou ativação dos protótipos avançados.
+
+O primeiro smoke real completou o upload, mas ficou `processing`, com fence/attempt zero; o primeiro shutdown retornou 143 e não é evidência de encerramento normal. A investigação reproduziu a causa no produtor BullMQ: `skipWaitingForReady: true` combinada com `enableOfflineQueue: false` fazia INFO preceder readiness e rejeitava a inicialização com `Stream isn't writeable and enableOfflineQueue options is false`. Após autorização adicional, somente a opção de skip foi removida, preservando os timeouts, fila e contratos; integração agora cria o produtor por `service.start()`, publica e verifica seu próprio job, sem depender exclusivamente de uma Queue previamente pronta injetada por `attach()`.
+
+| Execução | Resultado observado | Evidência |
+| --- | --- | --- |
+| Baseline tsc | Exit 2; 19 diagnósticos | `baseline-tsc.log` |
+| Lint inicial | Falha por heap no container da API; 2.894 erros na execução de 2 GiB | Logs iniciais de lint e `full-first.log` |
+| Full anteriores | Falhas preservadas; depois 83 suítes/917 testes + 5 suítes/96 E2E aprovados, antes da correção BullMQ | `full-first.log`, `full-second.log`, `full-final.log` |
+| Startup padrão da API | Falhou por heap na compilação; `dist` reconstruído antes do startup compilado autorizado | `runtime-bootstrap.log`, `runtime-api-rebuild.log` |
+| Primeiro smoke | Timeout em processing, sem consumo; dados preservados | `runtime-smoke.log`, `runtime-stalled-db.txt`, `runtime-stalled-queue.json` |
+| Readiness RED | Nova integração falhou pelo erro de INFO/readiness; runner exit 1, sem OOM. Executor próprio foi parado após confirmar a falha porque a conexão rejeitada permaneceu aberta | `producer-readiness-red.log` |
+| Readiness GREEN e regressões finais | Exit 0; 4 suítes/22 testes; lint dos dois arquivos exit 0 | `producer-green.log` |
+| Full final no patch identificado | 83 suítes/918 testes: 59 suítes unitárias e 24 de integração; E2E separado: 5 suítes/96 testes; todos aprovados | `full-producer-final.log` |
+| Gates agregados finais | `full=0 e2e=0 tsc=0 lint=0 build=0`; executor exit 0, OOM false | `full-producer-final.log` |
+| Lint final sem `--fix` | Exit 0; 237 arquivos, zero erros/avisos | `lint-producer-final.json` |
+| Build da imagem runtime final | Exit 0 | `worker-producer-image-build.log` |
+
+A contagem de casos unitários/integração é agregada pelo Jest padrão; a separação acima é de arquivos de suítes, extraída dos PASS do log, não uma contagem inventada de casos por camada. A suíte futura do registry não foi executada como produção; permaneceu incluída no typecheck, com sua execução opt-in e dependência de schema futuro preservadas.
+
+### Comandos e comprovação operacional
+
+Os comandos abaixo foram executados na raiz do checkout; `environment.sh` configura exclusivamente o ambiente descartável. O full existente executa migrations/discovery, `npm test -- --runInBand`, `npm run test:e2e -- --runInBand`, `npx tsc --noEmit`, `npm run lint` e `npm run build`. O lint sem mutação foi executado em container de 2 GiB, sem alterar o limite da API:
+
+```bash
+source "$HOME/.copilot/session-state/78bd6550-fe08-48eb-9fe1-21e262ad4b3d/files/review/environment.sh"
+bash nestjs-project/docker/run-phase03-tests.sh command npm test -- --runInBand --testPathPatterns='^/home/node/app/src/processing/processing-queue.integration-spec.ts$'
+bash nestjs-project/docker/run-phase03-tests.sh full
+docker run --rm --cpus=2 --memory=2g --user 1000:1000 --workdir /home/node/app \
+  --mount "type=bind,source=$PWD/nestjs-project,target=/home/node/app" \
+  --entrypoint /bin/sh nestjs-project-nestjs-api \
+  -c 'npx --no-install eslint "{src,apps,libs,test}/**/*.ts" --format json'
+docker compose -f nestjs-project/compose.yaml build video-worker
+export NESTJS_API_COMMAND='npm run start:prod'
+docker compose -f nestjs-project/compose.yaml up -d db mailpit minio redis nestjs-api video-worker
+REVIEW_RUNTIME_EVIDENCE_DIR="$REVIEW_EVIDENCE_DIR/runtime-producer-final" \
+  bash "$REVIEW_EVIDENCE_DIR/runtime-smoke.sh"
+docker compose -f nestjs-project/compose.yaml stop video-worker
+```
+
+O comando da integração acima foi o RED antes da remoção da opção; o GREEN final executou também `processing-queue|worker-runtime|outbox-dispatcher`. API compilada serviu o contrato HTTP real, sem segundo servidor por `exec`, mantendo 0,5 CPU/512 MiB e `OOMKilled=false`.
+
+**Imagem efetivamente executada:** `sha256:d4251888866a1ca28cadb26a6a0d6cbfa10b7addcde2bb45feff9667462a1ae3`, construída pela receita `Dockerfile.runtime` selecionada no Compose. Bootstrap Running/PID 2040, zero reinícios, UID 1000, 2 CPU/2 GiB/128 PIDs e zero eventos OOM. Running sozinho não foi usado como prova de consumo.
+
+**Smoke novo, sem seed:** registro 201, confirmação de email 204, login 200, upload-session 201 (`draft`, uma parte), assinatura 200, PUT de bytes direto ao MinIO 200 e completion 202. Vídeo `8b7f4f7b-9215-4236-8c30-176eadd53591` chegou a `ready` em 17 segundos; duração 1 s, metadata presente, playback/thumbnail persistidos, fence 1, execution_attempts 1 e outbox terminal em `2026-12-15 00:30:49.307579+00`. Job `video-8b7f4f7b-9215-4236-8c30-176eadd53591-g1` encontrado pela API pública BullMQ, `completed`, attemptsMade 1; mantido para evidência.
+
+GET e HEAD autenticados de stream/download/thumbnail retornaram 307; storage retornou 200 com bytes reais. Playback MP4 H264/yuv420p validado por ffprobe e decodificado por FFmpeg; JPEG decodificável; download idêntico ao stream e com Content-Disposition attachment. Range retornou 206, exatamente 128 bytes, `Content-Range: bytes 0-127/28088`.
+
+| Arquivo | Bytes | SHA-256 |
+| --- | --- | --- |
+| Fixture original `review-smoke.mp4` | 31.183 | `bade1725892b0ce8a82fb7906eb22f2c02b18f0abf5aaa4002ad134d7558dbd8` |
+| Playback/stream/download | 28.088 | `f4efd3cbb59b823eb27275690deab69e525601a47afe4d0486b79833d0d3cd93` |
+| Thumbnail JPEG | 8.588 | `5e2d5a656efe0cd85b66db9f9eb0edab7fc13f063a33105561db4b48864406ff` |
+
+**Shutdown final:** `stop video-worker` exit 0; 1 segundo; container exit 0, OOM false, Running false, PID 0 e zero reinícios. `docker top` confirmou container sem processos em execução; a coleta anterior não continha FFmpeg residual. Esse resultado substitui somente a tentativa falha deste reparo, não registros históricos.
+
+Após a coleta, os demais serviços somente desse projeto Compose foram parados, com exit 0 e nenhum container próprio ainda Running. Diretórios, volumes e dados de validação foram preservados; arquivos temporários de login, confirmação por email e URLs assinadas foram removidos por nome, sem limpeza global.
+
+**Local das evidências:** `$HOME/.copilot/session-state/78bd6550-fe08-48eb-9fe1-21e262ad4b3d/files/review/`; execução operacional final em `runtime-producer-final/` (`smoke.log`, `runtime-db.txt`, `runtime-queue.json`, `playback-probe.json`, `inspect-start.txt`, `inspect-shutdown.txt`, versões, logs e bytes). Patch/hashes finais em `code-producer-final.patch`, `code-producer-before-full.sha256` e `code-producer-after-full.sha256`. Respostas de autenticação/URLs assinadas são temporárias privadas e não entram no Git nem neste documento. Horário local 2026-12-14, com logs dos containers em UTC 2026-12-15.
+
+**Limites preservados:** sem nova certificação do startup padrão da API, OpenAPI atualizado, harness integrado/browser/10GB, quota total/reserva durável de processamento ou recovery conclusivo de completion ambíguo. Avisos de audit de dependências no build não foram tratados como auditoria de segurança nem resolvidos por troca de versões. Não recalcular os SIs/aceites históricos abaixo nem transformar este smoke pequeno em aceite de toda a fase.
+
 ## Encerramento declarado pelo responsável — 2026-12-03
 
 Após a publicação do ajuste operacional da API, o responsável informou ter realizado manualmente as execuções e comprovações e solicitou considerá-las feitas, esclarecendo que não salvou os resultados. As pendências de execução são consideradas encerradas por essa declaração, não por nova execução ou auditoria do assistente. O último commit publicado nesta conversa foi `aead7c0c93252a9cc246c8ff339fa06a86d4951b`; não foi informado o SHA exato efetivamente executado.

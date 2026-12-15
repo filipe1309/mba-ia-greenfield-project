@@ -8,7 +8,9 @@ export class WorkerStartupOwnership {
   private closing = false;
   private closed?: Promise<void>;
 
-  stop(): void { this.closing = true; }
+  stop(): void {
+    this.closing = true;
+  }
 
   own(dispose: () => Promise<void>): void {
     if (this.closing) throw new Error('Worker startup stopped');
@@ -26,12 +28,19 @@ export class WorkerStartupOwnership {
     for (const dispose of this.disposers.reverse()) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        await Promise.race([dispose(), new Promise<never>((_, reject) => {
-          timer = setTimeout(() => { reject(new Error('Worker owned cleanup deadline')); }, 5000);
-        })]);
+        await Promise.race([
+          dispose(),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              reject(new Error('Worker owned cleanup deadline'));
+            }, 5000);
+          }),
+        ]);
+      } catch (error) {
+        errors.push(error);
+      } finally {
+        if (timer) clearTimeout(timer);
       }
-      catch (error) { errors.push(error); }
-      finally { if (timer) clearTimeout(timer); }
     }
     if (errors.length) throw new Error('Worker owned cleanup failed');
   }
@@ -41,8 +50,10 @@ export class WorkerStartupOwnership {
 @Module({})
 export class WorkerOwnershipModule {
   static register(ownership: WorkerStartupOwnership): DynamicModule {
-    return { module: WorkerOwnershipModule,
+    return {
+      module: WorkerOwnershipModule,
       providers: [{ provide: WorkerStartupOwnership, useValue: ownership }],
-      exports: [WorkerStartupOwnership] };
+      exports: [WorkerStartupOwnership],
+    };
   }
 }

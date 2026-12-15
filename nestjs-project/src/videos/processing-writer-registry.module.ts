@@ -7,6 +7,8 @@ import { Module, type DynamicModule } from '@nestjs/common';
 @Module({})
 export class ProcessingWriterRegistryModule {
   static register(): DynamicModule {
-    throw new Error('CLI-generated processing binding migration is not qualified');
+    throw new Error(
+      'CLI-generated processing binding migration is not qualified',
+    );
   }
 }

@@ -20,7 +20,10 @@ import {
   StorageService,
   StorageOperationException,
 } from '../storage/storage.service';
-import { StorageTestWriters, publicRequest } from '../storage/storage-test-writers';
+import {
+  StorageTestWriters,
+  publicRequest,
+} from '../storage/storage-test-writers';
 import { STORAGE_INTERNAL_CLIENT } from '../storage/storage.constants';
 import { UploadCompletionService } from './upload-completion.service';
 import { VideosModule } from './videos.module';
@@ -149,7 +152,10 @@ describe('UploadCreationService (DB + real MinIO)', () => {
             expect(await storage.listMultipartForKey(key)).toEqual([]);
             if (completedOwned.has(key)) {
               await module.get<S3Client>(STORAGE_INTERNAL_CLIENT).send(
-                new DeleteObjectCommand({ Bucket: 'streamtube-test', Key: key }),
+                new DeleteObjectCommand({
+                  Bucket: 'streamtube-test',
+                  Key: key,
+                }),
               );
             }
             await expect(storage.headObject(key)).rejects.toMatchObject({
@@ -224,17 +230,25 @@ describe('UploadCreationService (DB + real MinIO)', () => {
   async function uploaded() {
     const user = await owner();
     const result = await creation.create(user.userId, {
-      title: 'Completion fixture', size: '3', filename: 'clip.mp4',
+      title: 'Completion fixture',
+      size: '3',
+      filename: 'clip.mp4',
     });
     const objectKey = await key(result.videoId);
     const [session] = await db.query<{ upload_id: string }[]>(
-      'SELECT upload_id FROM video_upload_sessions WHERE id=$1', [result.sessionId]);
+      'SELECT upload_id FROM video_upload_sessions WHERE id=$1',
+      [result.sessionId],
+    );
     const bytes = Buffer.from('abc');
     const md5 = createHash('md5').update(bytes).digest('base64');
     const url = await storage.signPart(objectKey, session.upload_id, 1, md5, 3);
-    expect((await publicRequest(writers, url, 'PUT', bytes, { 'content-md5': md5 })).status).toBe(200);
-    const parts = (await storage.listParts(objectKey, session.upload_id, 1))
-      .map(({ partNumber, etag }) => ({ partNumber, etag }));
+    expect(
+      (await publicRequest(writers, url, 'PUT', bytes, { 'content-md5': md5 }))
+        .status,
+    ).toBe(200);
+    const parts = (
+      await storage.listParts(objectKey, session.upload_id, 1)
+    ).map(({ partNumber, etag }) => ({ partNumber, etag }));
     // Completion may succeed remotely before its response is lost.
     completedOwned.add(objectKey);
     return { user, result, objectKey, parts };
@@ -243,28 +257,62 @@ describe('UploadCreationService (DB + real MinIO)', () => {
     const { user, result, objectKey, parts } = await uploaded();
     const completion = module.get(UploadCompletionService);
     completionUnresolved = true;
-    expect(await completion.complete(user.userId, result.videoId, result.sessionId, parts))
-      .toMatchObject({ status: 'completed', videoStatus: 'processing' });
+    expect(
+      await completion.complete(
+        user.userId,
+        result.videoId,
+        result.sessionId,
+        parts,
+      ),
+    ).toMatchObject({ status: 'completed', videoStatus: 'processing' });
     completionUnresolved = false;
-    await completion.complete(user.userId, result.videoId, result.sessionId, parts);
-    expect(await db.query('SELECT id FROM video_processing_outbox WHERE video_id=$1', [result.videoId])).toHaveLength(1);
+    await completion.complete(
+      user.userId,
+      result.videoId,
+      result.sessionId,
+      parts,
+    );
+    expect(
+      await db.query(
+        'SELECT id FROM video_processing_outbox WHERE video_id=$1',
+        [result.videoId],
+      ),
+    ).toHaveLength(1);
     expect(await storage.headObject(objectKey)).toMatchObject({ size: 3 });
-    await expect(completion.complete(user.userId, result.videoId, result.sessionId,
-      [{ partNumber: 1, etag: '"changed"' }])).rejects.toMatchObject({ errorCode: 'UPLOAD_MANIFEST_CONFLICT' });
-    expect((await videos.status(user.userId, result.videoId)).streamUrl).toBeNull();
+    await expect(
+      completion.complete(user.userId, result.videoId, result.sessionId, [
+        { partNumber: 1, etag: '"changed"' },
+      ]),
+    ).rejects.toMatchObject({ errorCode: 'UPLOAD_MANIFEST_CONFLICT' });
+    expect(
+      (await videos.status(user.userId, result.videoId)).streamUrl,
+    ).toBeNull();
   });
   it('recovers a real successful Complete whose ACK was lost using identity HEAD', async () => {
     const { user, result, parts } = await uploaded();
-    const complete = storage.completeMultipart.bind(storage);
-    jest.spyOn(storage, 'completeMultipart').mockImplementationOnce(async (...args) => {
-      await complete(...args);
-      throw new StorageOperationException();
-    });
+    const complete: unknown = storage.completeMultipart.bind(storage);
+    jest
+      .spyOn(storage, 'completeMultipart')
+      .mockImplementationOnce(async (...args) => {
+        if (typeof complete !== 'function')
+          throw new Error('Bound completion method required');
+        const result: unknown = Reflect.apply(complete, undefined, args);
+        await result;
+        throw new StorageOperationException();
+      });
     completionUnresolved = true;
-    expect(await module.get(UploadCompletionService).complete(user.userId, result.videoId, result.sessionId, parts))
-      .toMatchObject({ status: 'completed', videoStatus: 'processing' });
+    expect(
+      await module
+        .get(UploadCompletionService)
+        .complete(user.userId, result.videoId, result.sessionId, parts),
+    ).toMatchObject({ status: 'completed', videoStatus: 'processing' });
     completionUnresolved = false;
-    expect(await db.query('SELECT id FROM video_processing_outbox WHERE video_id=$1', [result.videoId])).toHaveLength(1);
+    expect(
+      await db.query(
+        'SELECT id FROM video_processing_outbox WHERE video_id=$1',
+        [result.videoId],
+      ),
+    ).toHaveLength(1);
   });
 
   it('commits the trimmed initial title and returns it in status even after MinIO fails', async () => {

@@ -16,20 +16,42 @@ export interface MediaFileEvidence {
 }
 
 export function fileIdentity(info: BigIntStats): MediaFileIdentity {
-  if (!info.isFile() || info.nlink !== 1n || info.uid !== BigInt(process.getuid!()) ||
-    (info.mode & 0o077n) !== 0n || info.size < 0n || info.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+  if (
+    !info.isFile() ||
+    info.nlink !== 1n ||
+    info.uid !== BigInt(process.getuid!()) ||
+    (info.mode & 0o077n) !== 0n ||
+    info.size < 0n ||
+    info.size > BigInt(Number.MAX_SAFE_INTEGER)
+  ) {
     throw new Error('Invalid media file identity');
   }
-  return Object.freeze({ dev: info.dev, ino: info.ino, size: info.size,
-    mtimeNs: info.mtimeNs, ctimeNs: info.ctimeNs });
+  return Object.freeze({
+    dev: info.dev,
+    ino: info.ino,
+    size: info.size,
+    mtimeNs: info.mtimeNs,
+    ctimeNs: info.ctimeNs,
+  });
 }
 
-export function sameFileIdentity(left: MediaFileIdentity, right: MediaFileIdentity): boolean {
-  return (['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'] as const).every((key) =>
-    typeof left[key] === 'bigint' && left[key] === right[key]);
+export function sameFileIdentity(
+  left: MediaFileIdentity,
+  right: MediaFileIdentity,
+): boolean {
+  return (['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'] as const).every(
+    (key) => typeof left[key] === 'bigint' && left[key] === right[key],
+  );
 }
 
-export function assertSameFileEvidence(left: MediaFileEvidence, right: MediaFileEvidence): void {
-  if (!sameFileIdentity(left.identity, right.identity) || !/^[a-f0-9]{64}$/.test(left.sha256) ||
-    left.sha256 !== right.sha256) throw new Error('Media file evidence changed');
+export function assertSameFileEvidence(
+  left: MediaFileEvidence,
+  right: MediaFileEvidence,
+): void {
+  if (
+    !sameFileIdentity(left.identity, right.identity) ||
+    !/^[a-f0-9]{64}$/.test(left.sha256) ||
+    left.sha256 !== right.sha256
+  )
+    throw new Error('Media file evidence changed');
 }

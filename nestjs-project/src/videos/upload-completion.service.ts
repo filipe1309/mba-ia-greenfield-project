@@ -39,9 +39,12 @@ export class UploadCompletionService {
       requested.length < 1 ||
       requested.length > 150 ||
       requested.some(
-        (part, i) =>
+        (part: unknown, i) =>
           !part ||
+          typeof part !== 'object' ||
+          !('partNumber' in part) ||
           part.partNumber !== i + 1 ||
+          !('etag' in part) ||
           typeof part.etag !== 'string' ||
           part.etag.length < 1 ||
           part.etag.length > 256,
@@ -50,7 +53,10 @@ export class UploadCompletionService {
       throw new InvalidUploadPartsException();
     // Do not retain client references across awaits or compare JSON property
     // insertion order. ETags remain opaque, including their quotes.
-    const parts = requested.map(({ partNumber, etag }) => ({ partNumber, etag }));
+    const parts = requested.map(({ partNumber, etag }: UploadManifestPart) => ({
+      partNumber,
+      etag,
+    }));
     const claim = await this.store.claim(snapshot, parts);
     if (!claim.token)
       return {
@@ -62,7 +68,9 @@ export class UploadCompletionService {
     const token = claim.token;
     try {
       await withLeaseHeartbeat(
-        async () => { await this.store.heartbeat(snapshot, token); },
+        async () => {
+          await this.store.heartbeat(snapshot, token);
+        },
         async (signal) => {
           const existing = await this.head(snapshot);
           if (existing) {
@@ -74,15 +82,26 @@ export class UploadCompletionService {
           }
           // HEAD absence/lease expiry is NOT quiescence. Never send another
           // Complete under an uncertain prior remote operation.
-          if (claim.recovering || !claim.uploadId) throw new StorageOperationException();
-          const stored = await this.storage.listParts(snapshot.originalKey, claim.uploadId);
+          if (claim.recovering || !claim.uploadId)
+            throw new StorageOperationException();
+          const stored = await this.storage.listParts(
+            snapshot.originalKey,
+            claim.uploadId,
+          );
           if (
-            parts.length !== snapshot.partCount || stored.length !== snapshot.partCount ||
-            stored.some((part, i) =>
-              part.partNumber !== i + 1 || part.etag !== parts[i].etag ||
-              part.size !== (i === snapshot.partCount - 1
-                ? Number(snapshot.expectedSize) - i * snapshot.partSize : snapshot.partSize))
-          ) throw new UploadManifestConflictException();
+            parts.length !== snapshot.partCount ||
+            stored.length !== snapshot.partCount ||
+            stored.some(
+              (part, i) =>
+                part.partNumber !== i + 1 ||
+                part.etag !== parts[i].etag ||
+                part.size !==
+                  (i === snapshot.partCount - 1
+                    ? Number(snapshot.expectedSize) - i * snapshot.partSize
+                    : snapshot.partSize),
+            )
+          )
+            throw new UploadManifestConflictException();
           await this.store.freeze(snapshot, token, parts);
           signal.throwIfAborted();
           let ack: { etag: string };
@@ -98,10 +117,12 @@ export class UploadCompletionService {
           } catch (error) {
             if (error instanceof CompletionNotSentException) {
               await this.store.unfreezeNotSent(snapshot, token, parts);
-              if (error.manifestConflict) throw new UploadManifestConflictException();
+              if (error.manifestConflict)
+                throw new UploadManifestConflictException();
               throw new StorageOperationException();
             }
-            if (error instanceof UploadPartsInvalidException) throw new UploadManifestConflictException();
+            if (error instanceof UploadPartsInvalidException)
+              throw new UploadManifestConflictException();
             // Ambiguous calls require independently verified HEAD, never expiry.
             const recovered = await this.head(snapshot);
             if (!recovered) throw new StorageOperationException();
@@ -111,7 +132,8 @@ export class UploadCompletionService {
           const confirmed = await this.head(snapshot);
           if (!confirmed) throw new StorageOperationException();
           this.verifyHead(snapshot, confirmed);
-          if (ack.etag !== confirmed.etag) throw new StorageOperationException();
+          if (ack.etag !== confirmed.etag)
+            throw new StorageOperationException();
         },
       );
       // Join all renewals before committing terminal session state. A renewal

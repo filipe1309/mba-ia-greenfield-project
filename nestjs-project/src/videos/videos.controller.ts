@@ -174,17 +174,34 @@ export class VideosController {
       'Validates real parts and original identity. Commits completed/processing/outbox atomically without waiting for Redis or media processing; identical replay returns current state.',
   })
   @ApiResponse({ status: 202, type: UploadCompletionResponseDto })
-  @ApiResponse({ status: 400, description: 'Invalid manifest input', ...errors })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid manifest input',
+    ...errors,
+  })
   @ApiResponse({ status: 404, description: 'Resource not found', ...errors })
-  @ApiResponse({ status: 409, description: 'Manifest, state or expiry conflict', ...errors })
-  @ApiResponse({ status: 503, description: 'Storage result or ownership of remote operation uncertain', ...errors })
+  @ApiResponse({
+    status: 409,
+    description: 'Manifest, state or expiry conflict',
+    ...errors,
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'Storage result or ownership of remote operation uncertain',
+    ...errors,
+  })
   async complete(
     @CurrentUser() user: JwtPayload,
     @Param('videoId') videoId: string,
     @Param('sessionId') sessionId: string,
     @Body() body: CompleteUploadSessionDto,
   ): Promise<UploadCompletionResult> {
-    return await this.completion.complete(user.sub, videoId, sessionId, body.parts);
+    return await this.completion.complete(
+      user.sub,
+      videoId,
+      sessionId,
+      body.parts,
+    );
   }
 
   @Delete(':videoId/upload-sessions/:sessionId')

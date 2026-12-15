@@ -17,18 +17,32 @@ export class MediaResourceGuard implements MediaIoGuard {
     floors: readonly MediaCapacityFloor[],
     private readonly isCurrent: (signal: AbortSignal) => Promise<boolean>,
   ) {
-    if (!floors.length || floors.some((floor) => floor.minimumAvailableBytes <= 0n)) throw new Error('Explicit media capacity floors required');
-    this.floors = floors.map((floor) => ({ ...floor, target: { ...floor.target } }));
+    if (
+      !floors.length ||
+      floors.some((floor) => floor.minimumAvailableBytes <= 0n)
+    )
+      throw new Error('Explicit media capacity floors required');
+    this.floors = floors.map((floor) => ({
+      ...floor,
+      target: { ...floor.target },
+    }));
   }
   async check(signal: AbortSignal): Promise<void> {
     try {
-      if (signal.aborted || !await this.isCurrent(signal)) throw new Error();
+      if (signal.aborted || !(await this.isCurrent(signal))) throw new Error();
       for (const { target, minimumAvailableBytes } of this.floors) {
         const state = await this.filesystem.inspect(target);
-        if (signal.aborted || state.device !== target.expectedDevice || state.uid !== target.expectedUid ||
-          state.availableBytes < minimumAvailableBytes) throw new Error();
+        if (
+          signal.aborted ||
+          state.device !== target.expectedDevice ||
+          state.uid !== target.expectedUid ||
+          state.availableBytes < minimumAvailableBytes
+        )
+          throw new Error();
       }
-      if (signal.aborted || !await this.isCurrent(signal)) throw new Error();
-    } catch { throw new Error('Media resource check failed'); }
+      if (signal.aborted || !(await this.isCurrent(signal))) throw new Error();
+    } catch {
+      throw new Error('Media resource check failed');
+    }
   }
 }

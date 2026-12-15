@@ -7,8 +7,10 @@ import { ProcessingTransportError } from './processing-job';
 @Injectable()
 export class OutboxDispatcherService {
   private running = false;
-  constructor(private readonly store: ProcessingOutboxStoreService,
-    private readonly queue: ProcessingQueueService) {}
+  constructor(
+    private readonly store: ProcessingOutboxStoreService,
+    private readonly queue: ProcessingQueueService,
+  ) {}
 
   async cycle(signal?: AbortSignal): Promise<void> {
     if (this.running) throw new Error('Dispatcher cycle already running');
@@ -18,8 +20,14 @@ export class OutboxDispatcherService {
         const claim = await this.store.claim();
         if (!claim) return;
         try {
-          await withLeaseHeartbeat(async () => { await this.store.heartbeat(claim); },
-            async () => { await this.queue.ensure(claim.payload); });
+          await withLeaseHeartbeat(
+            async () => {
+              await this.store.heartbeat(claim);
+            },
+            async () => {
+              await this.queue.ensure(claim.payload);
+            },
+          );
         } catch (error) {
           if (error instanceof ProcessingTransportError) {
             await this.store.defer(claim);
@@ -30,6 +38,8 @@ export class OutboxDispatcherService {
         }
         await this.store.dispatched(claim);
       }
-    } finally { this.running = false; }
+    } finally {
+      this.running = false;
+    }
   }
 }

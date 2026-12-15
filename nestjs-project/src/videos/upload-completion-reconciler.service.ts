@@ -52,19 +52,24 @@ export class UploadCompletionReconcilerService {
               if (!this.validManifest(claim) || signal?.aborted) return false;
               // The ONLY remote operation is HEAD (adapter deadline 10s).
               // Expiry/absence never authorizes Complete, abort or deletion.
-              const head = await this.storage.headObject(claim.snapshot.originalKey);
+              const head = await this.storage.headObject(
+                claim.snapshot.originalKey,
+              );
               leaseSignal.throwIfAborted();
               const snapshot = claim.snapshot;
               // Same rule as frozen completion recovery. ETags are opaque:
               // part ETags cannot be combined/compared with the object ETag.
               // No final ACK ETag is durably stored in the existing schema.
-              return head.key === snapshot.originalKey &&
+              return (
+                head.key === snapshot.originalKey &&
                 head.size === Number(snapshot.expectedSize) &&
-                typeof head.etag === 'string' && head.etag.length > 0 &&
+                typeof head.etag === 'string' &&
+                head.etag.length > 0 &&
                 head.metadata['video-id'] === snapshot.videoId &&
                 head.metadata['session-id'] === snapshot.sessionId &&
                 head.metadata.generation === String(snapshot.generation) &&
-                head.metadata['declared-size'] === snapshot.expectedSize;
+                head.metadata['declared-size'] === snapshot.expectedSize
+              );
             },
           );
           // All renewals joined before terminal CAS. An expired/replaced token
@@ -127,10 +132,21 @@ export class UploadCompletionReconcilerService {
 
   private validManifest(claim: CompletionReconciliationClaim): boolean {
     const { parts, snapshot } = claim;
-    return snapshot.status === 'completing' && snapshot.videoStatus === 'draft' &&
-      Array.isArray(parts) && parts.length >= 1 && parts.length <= 150 &&
-      parts.length === snapshot.partCount && parts.every((part, index) =>
-        part && part.partNumber === index + 1 && typeof part.etag === 'string' &&
-        part.etag.length >= 1 && part.etag.length <= 256);
+    return (
+      snapshot.status === 'completing' &&
+      snapshot.videoStatus === 'draft' &&
+      Array.isArray(parts) &&
+      parts.length >= 1 &&
+      parts.length <= 150 &&
+      parts.length === snapshot.partCount &&
+      parts.every(
+        (part, index) =>
+          part &&
+          part.partNumber === index + 1 &&
+          typeof part.etag === 'string' &&
+          part.etag.length >= 1 &&
+          part.etag.length <= 256,
+      )
+    );
   }
 }

@@ -2,10 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import type { ProcessingPayload } from './entities/processing-outbox.entity';
-import { parseProcessingJob, ProcessingFenceError } from '../processing/processing-job';
+import {
+  parseProcessingJob,
+  ProcessingFenceError,
+} from '../processing/processing-job';
 import { PHASE03_DEFAULTS as defaults } from '../config/phase03.constants';
 
-export interface OutboxClaim { payload: ProcessingPayload; token: string }
+export interface OutboxClaim {
+  payload: ProcessingPayload;
+  token: string;
+}
 
 @Injectable()
 export class ProcessingOutboxStoreService {
@@ -15,7 +21,15 @@ export class ProcessingOutboxStoreService {
     return await this.db.transaction(async (manager) => {
       await manager.query("SET LOCAL lock_timeout='2s'");
       await manager.query("SET LOCAL statement_timeout='5s'");
-      const [row] = await manager.query<{ id: string; video_id: string; generation: number; original_key: string; payload: unknown }[]>(
+      const [row] = await manager.query<
+        {
+          id: string;
+          video_id: string;
+          generation: number;
+          original_key: string;
+          payload: unknown;
+        }[]
+      >(
         `SELECT o.id,o.video_id,o.generation,o.payload,v.original_key
          FROM video_processing_outbox o JOIN videos v ON v.id=o.video_id AND v.generation=o.generation
          WHERE o.terminal_at IS NULL AND o.available_at<=clock_timestamp()
@@ -26,8 +40,13 @@ export class ProcessingOutboxStoreService {
       );
       if (!row) return null;
       const payload = parseProcessingJob(row.payload);
-      if (payload.outboxId !== row.id || payload.videoId !== row.video_id ||
-        payload.generation !== row.generation || payload.originalKey !== row.original_key) throw new ProcessingFenceError();
+      if (
+        payload.outboxId !== row.id ||
+        payload.videoId !== row.video_id ||
+        payload.generation !== row.generation ||
+        payload.originalKey !== row.original_key
+      )
+        throw new ProcessingFenceError();
       const token = randomUUID();
       await manager.query(
         `UPDATE video_processing_outbox SET lease_token=$2,
